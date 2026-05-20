@@ -159,7 +159,7 @@ git -c safe.directory=C:/Users/hjw/Documents/codex-workspace/ui-builder commit -
 - Modify: `styles.css`
 - Modify: `docs/superpowers/plans/2026-05-20-ui-builder.md`
 
-- [ ] **Step 1: Define helpers and component registry**
+- [x] **Step 1: Define helpers and component registry**
 
 In `app.js`, add plain objects/functions for id generation, deep clone, escaping HTML, creating nodes from registry defaults, finding nodes, and defining component metadata for all first-version component types:
 
@@ -189,19 +189,19 @@ const componentRegistry = {
 };
 ```
 
-- [ ] **Step 2: Render the palette from registry categories**
+- [x] **Step 2: Render the palette from registry categories**
 
 Add `renderPalette()` that groups registry entries by category and creates draggable buttons with `data-component-type`.
 
-- [ ] **Step 3: Style palette groups and items**
+- [x] **Step 3: Style palette groups and items**
 
 Add CSS for `.palette-group`, `.palette-title`, and `.palette-item` with stable button dimensions and clear hover/focus states.
 
-- [ ] **Step 4: Verify palette**
+- [x] **Step 4: Verify palette**
 
 Open `index.html`. Expected: all registry components appear grouped as Layout, Content, Forms, Interaction, and Data.
 
-- [ ] **Step 5: Commit registry and palette**
+- [x] **Step 5: Commit registry and palette**
 
 Run:
 
