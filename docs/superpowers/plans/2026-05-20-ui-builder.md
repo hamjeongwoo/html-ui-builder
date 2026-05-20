@@ -325,27 +325,27 @@ git -c safe.directory=C:/Users/hjw/Documents/codex-workspace/ui-builder commit -
 - Modify: `styles.css`
 - Modify: `docs/superpowers/plans/2026-05-20-ui-builder.md`
 
-- [ ] **Step 1: Implement localStorage persistence**
+- [x] **Step 1: Implement localStorage persistence**
 
 Add `storage.save()`, `storage.load()`, `storage.clear()`, and model validation. Store under key `pure-ui-builder:model`.
 
-- [ ] **Step 2: Add startup loading**
+- [x] **Step 2: Add startup loading**
 
 On DOMContentLoaded, load saved model if valid. Otherwise load an empty model and show a notification when saved data was invalid.
 
-- [ ] **Step 3: Add preview mode switching**
+- [x] **Step 3: Add preview mode switching**
 
 Wire `.preview-size` buttons to update `appState.previewMode` and canvas width classes: `canvas-desktop`, `canvas-tablet`, and `canvas-mobile`.
 
-- [ ] **Step 4: Implement notifications**
+- [x] **Step 4: Implement notifications**
 
 Add `notifications.show(message)` with a timeout that displays the message in `#notification`.
 
-- [ ] **Step 5: Verify persistence**
+- [x] **Step 5: Verify persistence**
 
 Open `index.html`, make a visible edit, refresh the page, and confirm the edit remains. In the browser console, run `localStorage.setItem('pure-ui-builder:model', '{bad')`, refresh, and confirm the app recovers with a notification.
 
-- [ ] **Step 6: Commit storage and preview**
+- [x] **Step 6: Commit storage and preview**
 
 Run:
 

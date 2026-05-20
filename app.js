@@ -17,6 +17,7 @@ const appState = {
 
 const STORAGE_KEY = 'pure-ui-builder:model';
 const ROOT_ALLOWED_CHILDREN = ['section'];
+const PREVIEW_MODES = ['desktop', 'tablet', 'mobile'];
 
 const componentRegistry = {
   section: { category: 'Layout', label: 'Section', defaultProps: { className: '', text: '' }, defaultStyles: { padding: '32px', backgroundColor: '#ffffff' }, allowedChildren: ['container', 'heading', 'paragraph', 'button', 'card', 'cardList', 'formGroup', 'tabs', 'accordion', 'table', 'navbar', 'columns', 'sidebarLayout', 'spacer', 'modal'] },
@@ -86,6 +87,102 @@ function createNode(type, overrides = {}) {
     children: overrides.children || node.children
   };
 }
+
+function emptyPageModel() {
+  return {
+    id: 'root',
+    type: 'page',
+    props: {},
+    styles: {},
+    children: []
+  };
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isValidModelNode(node, parentNode = null, seenIds = new Set()) {
+  if (!isPlainObject(node) || typeof node.id !== 'string' || !node.id.trim()) {
+    return false;
+  }
+
+  if (seenIds.has(node.id)) {
+    return false;
+  }
+
+  seenIds.add(node.id);
+
+  if (!isPlainObject(node.props) || !isPlainObject(node.styles) || !Array.isArray(node.children)) {
+    return false;
+  }
+
+  if (!parentNode) {
+    if (node.id !== 'root' || node.type !== 'page') {
+      return false;
+    }
+  } else if (!componentRegistry[node.type] || !nodeCanAccept(parentNode, node.type)) {
+    return false;
+  }
+
+  return node.children.every((childNode) => isValidModelNode(childNode, node, seenIds));
+}
+
+function isValidPageModel(model) {
+  return isValidModelNode(model);
+}
+
+const storage = {
+  save(model = appState.pageModel) {
+    if (!isValidPageModel(model)) {
+      return false;
+    }
+
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(model));
+      return true;
+    } catch (error) {
+      notifications.show('Could not save page');
+      return false;
+    }
+  },
+
+  load() {
+    let rawModel = null;
+
+    try {
+      rawModel = window.localStorage.getItem(STORAGE_KEY);
+    } catch (error) {
+      return { model: null, invalid: true };
+    }
+
+    if (!rawModel) {
+      return { model: null, invalid: false };
+    }
+
+    try {
+      const parsedModel = JSON.parse(rawModel);
+
+      if (!isValidPageModel(parsedModel)) {
+        return { model: null, invalid: true };
+      }
+
+      return { model: parsedModel, invalid: false };
+    } catch (error) {
+      return { model: null, invalid: true };
+    }
+  },
+
+  clear() {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+      return true;
+    } catch (error) {
+      notifications.show('Could not clear saved page');
+      return false;
+    }
+  }
+};
 
 function findNode(nodeId, currentNode = appState.pageModel) {
   if (!currentNode || currentNode.id === nodeId) {
@@ -293,21 +390,24 @@ function cssEscapeValue(value) {
   return String(value).replaceAll('\\', '\\\\').replaceAll('"', '\\"');
 }
 
-function showNotification(message) {
-  const notification = document.querySelector('#notification');
+const notifications = {
+  timeoutId: null,
 
-  if (!notification) {
-    window.setTimeout(() => window.alert(message), 0);
-    return;
+  show(message) {
+    const notification = document.querySelector('#notification');
+
+    if (!notification) {
+      return;
+    }
+
+    notification.textContent = message;
+    notification.classList.add('is-visible');
+    window.clearTimeout(this.timeoutId);
+    this.timeoutId = window.setTimeout(() => {
+      notification.classList.remove('is-visible');
+    }, 2400);
   }
-
-  notification.textContent = message;
-  notification.classList.add('is-visible');
-  window.clearTimeout(showNotification.timeoutId);
-  showNotification.timeoutId = window.setTimeout(() => {
-    notification.classList.remove('is-visible');
-  }, 2400);
-}
+};
 
 function stylesToString(styles = {}) {
   return Object.entries(styles)
@@ -369,6 +469,7 @@ const renderer = {
       return;
     }
 
+    updateCanvasPreviewMode(canvas);
     canvas.classList.toggle('is-empty', !(appState.pageModel.children || []).length);
     canvas.innerHTML = renderChildren(appState.pageModel);
   },
@@ -883,7 +984,7 @@ function handleInspectorClick(event) {
       node.props[arrayKey].splice(itemIndex, 1);
       refreshAfterModelEdit();
     } else {
-      showNotification('Keep at least one item');
+      notifications.show('Keep at least one item');
     }
 
     return;
@@ -910,7 +1011,7 @@ function handleInspectorClick(event) {
       node.props.rows.forEach((row) => row.splice(columnIndex, 1));
       refreshAfterModelEdit();
     } else {
-      showNotification('Keep at least one column');
+      notifications.show('Keep at least one column');
     }
 
     return;
@@ -929,7 +1030,7 @@ function handleInspectorClick(event) {
       node.props.rows.splice(rowIndex, 1);
       refreshAfterModelEdit();
     } else {
-      showNotification('Keep at least one row');
+      notifications.show('Keep at least one row');
     }
   }
 }
@@ -1139,6 +1240,33 @@ function renderPalette() {
   });
 }
 
+function updateCanvasPreviewMode(canvas = document.querySelector('#canvas')) {
+  if (!canvas) {
+    return;
+  }
+
+  const previewMode = PREVIEW_MODES.includes(appState.previewMode) ? appState.previewMode : 'desktop';
+  appState.previewMode = previewMode;
+  canvas.classList.remove('canvas-desktop', 'canvas-tablet', 'canvas-mobile');
+  canvas.classList.add(`canvas-${previewMode}`);
+}
+
+function syncPreviewButtons() {
+  document.querySelectorAll('.preview-size').forEach((button) => {
+    button.classList.toggle('is-active', button.dataset.size === appState.previewMode);
+  });
+}
+
+function setPreviewMode(previewMode) {
+  if (!PREVIEW_MODES.includes(previewMode)) {
+    return;
+  }
+
+  appState.previewMode = previewMode;
+  updateCanvasPreviewMode();
+  syncPreviewButtons();
+}
+
 function clearDragState() {
   appState.draggedComponentType = null;
   appState.draggedNodeId = null;
@@ -1218,21 +1346,21 @@ function dropNewComponent(event, componentType) {
   const parentNode = findClosestAcceptingParent(event.target, componentType);
 
   if (!parentNode) {
-    showNotification('Invalid drop target');
+    notifications.show('Invalid drop target');
     return;
   }
 
   const newNode = createNode(componentType);
   insertNode(parentNode, newNode);
   appState.selectedNodeId = newNode.id;
-  refreshApp();
+  refreshAfterModelEdit();
 }
 
 function dropExistingNode(event, draggedNodeId) {
   const draggedNode = findNode(draggedNodeId);
 
   if (!draggedNode || draggedNode.id === 'root') {
-    showNotification('Invalid drop target');
+    notifications.show('Invalid drop target');
     return;
   }
 
@@ -1243,13 +1371,13 @@ function dropExistingNode(event, draggedNodeId) {
     const targetIndex = siblingTarget.targetParent.children.findIndex((childNode) => childNode.id === siblingTarget.targetNodeId);
 
     if (!movedNode || targetIndex < 0) {
-      showNotification('Invalid drop target');
+      notifications.show('Invalid drop target');
       return;
     }
 
     insertNode(siblingTarget.targetParent, movedNode, targetIndex + 1);
     appState.selectedNodeId = movedNode.id;
-    refreshApp();
+    refreshAfterModelEdit();
     return;
   }
 
@@ -1258,20 +1386,20 @@ function dropExistingNode(event, draggedNodeId) {
   });
 
   if (!parentNode) {
-    showNotification('Invalid drop target');
+    notifications.show('Invalid drop target');
     return;
   }
 
   const movedNode = removeNode(draggedNodeId);
 
   if (!movedNode) {
-    showNotification('Invalid drop target');
+    notifications.show('Invalid drop target');
     return;
   }
 
   insertNode(parentNode, movedNode);
   appState.selectedNodeId = movedNode.id;
-  refreshApp();
+  refreshAfterModelEdit();
 }
 
 function handleCanvasDrop(event) {
@@ -1291,7 +1419,7 @@ function handleCanvasDrop(event) {
       return;
     }
 
-    showNotification('Invalid drop target');
+    notifications.show('Invalid drop target');
   } finally {
     clearDragState();
   }
@@ -1299,47 +1427,51 @@ function handleCanvasDrop(event) {
 
 function deleteSelectedNode() {
   if (!appState.selectedNodeId || appState.selectedNodeId === 'root') {
-    showNotification('Select a non-root component to delete');
+    notifications.show('Select a non-root component to delete');
     return;
   }
 
   const removedNode = removeNode(appState.selectedNodeId);
 
   if (!removedNode) {
-    showNotification('Select a non-root component to delete');
+    notifications.show('Select a non-root component to delete');
     return;
   }
 
   appState.selectedNodeId = null;
-  refreshApp();
+  refreshAfterModelEdit();
 }
 
 function resetPage() {
-  appState.pageModel = {
-    id: 'root',
-    type: 'page',
-    props: {},
-    styles: {},
-    children: []
-  };
+  appState.pageModel = emptyPageModel();
   appState.selectedNodeId = null;
-  refreshApp();
-  showNotification('Page reset');
+  refreshAfterModelEdit();
+  notifications.show('Page reset');
 }
 
 function clearSavedPage() {
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-    showNotification('Saved page cleared');
-  } catch (error) {
-    showNotification('Could not clear saved page');
+  if (storage.clear()) {
+    notifications.show('Saved page cleared');
   }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  const savedModel = storage.load();
+
+  if (savedModel.model) {
+    appState.pageModel = savedModel.model;
+  } else {
+    appState.pageModel = emptyPageModel();
+
+    if (savedModel.invalid) {
+      notifications.show('Saved page data was invalid');
+    }
+  }
+
   renderPalette();
   renderer.renderCanvas();
   renderInspector();
+  syncPreviewButtons();
 
   const canvas = document.querySelector('#canvas');
   const palette = document.querySelector('#palette');
@@ -1348,6 +1480,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const deleteButton = document.querySelector('#deleteNodeBtn');
   const resetButton = document.querySelector('#resetBtn');
   const clearStorageButton = document.querySelector('#clearStorageBtn');
+  const previewButtons = document.querySelectorAll('.preview-size');
 
   if (palette) {
     palette.addEventListener('dragstart', (event) => {
@@ -1455,9 +1588,15 @@ document.addEventListener('DOMContentLoaded', () => {
     sampleButton.addEventListener('click', () => {
       appState.pageModel = samplePageModel();
       appState.selectedNodeId = null;
-      refreshApp();
+      refreshAfterModelEdit();
     });
   }
+
+  previewButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      setPreviewMode(button.dataset.size);
+    });
+  });
 
   deleteButton?.addEventListener('click', deleteSelectedNode);
   resetButton?.addEventListener('click', resetPage);
