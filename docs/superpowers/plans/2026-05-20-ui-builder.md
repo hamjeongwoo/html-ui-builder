@@ -217,27 +217,27 @@ git -c safe.directory=C:/Users/hjw/Documents/codex-workspace/ui-builder commit -
 - Modify: `styles.css`
 - Modify: `docs/superpowers/plans/2026-05-20-ui-builder.md`
 
-- [ ] **Step 1: Implement model rendering**
+- [x] **Step 1: Implement model rendering**
 
 Add `renderer.renderCanvas()`, `renderer.renderNode(node)`, and component-specific edit renderers. Render unknown component types as a visible unsupported placeholder. Add `data-node-id` to every rendered node.
 
-- [ ] **Step 2: Add selection behavior**
+- [x] **Step 2: Add selection behavior**
 
 Use event delegation on `#canvas`. When a node is clicked, set `appState.selectedNodeId`, re-render canvas, and re-render inspector. Selected nodes get `.is-selected`.
 
-- [ ] **Step 3: Add sample model**
+- [x] **Step 3: Add sample model**
 
 Add `samplePageModel()` with a section, container, navbar, heading, paragraph, button, cards, tabs, accordion, form group, table, and modal. Wire `Sample` button to load it.
 
-- [ ] **Step 4: Style canvas components**
+- [x] **Step 4: Style canvas components**
 
 Add editor-only styles for rendered components, selected outline, drop-capable areas, empty canvas, preview widths, and component layout parity.
 
-- [ ] **Step 5: Verify canvas and selection**
+- [x] **Step 5: Verify canvas and selection**
 
 Open `index.html`, click `Sample`, and select each sample component. Expected: selected outline moves to the clicked component and no uncaught console errors occur.
 
-- [ ] **Step 6: Commit canvas rendering**
+- [x] **Step 6: Commit canvas rendering**
 
 Run:
 

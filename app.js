@@ -72,6 +72,18 @@ function createNodeFromRegistryDefaults(type) {
   };
 }
 
+function createNode(type, overrides = {}) {
+  const node = createNodeFromRegistryDefaults(type);
+
+  return {
+    ...node,
+    id: overrides.id || node.id,
+    props: { ...node.props, ...(overrides.props || {}) },
+    styles: { ...node.styles, ...(overrides.styles || {}) },
+    children: overrides.children || node.children
+  };
+}
+
 function findNode(nodeId, currentNode = appState.pageModel) {
   if (!currentNode || currentNode.id === nodeId) {
     return currentNode || null;
@@ -86,6 +98,380 @@ function findNode(nodeId, currentNode = appState.pageModel) {
   }
 
   return null;
+}
+
+function stylesToString(styles = {}) {
+  return Object.entries(styles)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => `${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}: ${value}`)
+    .join('; ');
+}
+
+function normalizeClassName(value) {
+  return String(value || '')
+    .split(/\s+/)
+    .map((className) => className.trim())
+    .filter(Boolean)
+    .map(escapeHtml)
+    .join(' ');
+}
+
+function nodeShell(node, classNames, content, options = {}) {
+  const classes = [
+    'builder-node',
+    `builder-${node.type}`,
+    ...classNames.filter(Boolean),
+    normalizeClassName(node.props && node.props.className),
+    appState.selectedNodeId === node.id ? 'is-selected' : ''
+  ].filter(Boolean);
+  const style = stylesToString(node.styles);
+  const attributes = [
+    `class="${classes.join(' ')}"`,
+    `data-node-id="${escapeHtml(node.id)}"`,
+    options.dropZone ? `data-drop-zone="${escapeHtml(options.dropZone)}"` : '',
+    style ? `style="${escapeHtml(style)}"` : ''
+  ].filter(Boolean);
+
+  return `<${options.tag || 'div'} ${attributes.join(' ')}>${content}</${options.tag || 'div'}>`;
+}
+
+function renderChildren(node) {
+  return (node.children || []).map((childNode) => renderer.renderNode(childNode)).join('');
+}
+
+function renderEmptyDropHint(node) {
+  return `<div class="builder-empty-drop">Drop components in ${escapeHtml(componentRegistry[node.type]?.label || node.type)}</div>`;
+}
+
+const renderer = {
+  renderCanvas() {
+    const canvas = document.querySelector('#canvas');
+
+    if (!canvas) {
+      return;
+    }
+
+    canvas.classList.toggle('is-empty', !(appState.pageModel.children || []).length);
+    canvas.innerHTML = renderChildren(appState.pageModel);
+  },
+
+  renderNode(node) {
+    const render = this.editRenderers[node.type];
+
+    if (!render) {
+      return this.renderUnsupported(node);
+    }
+
+    return render.call(this, node);
+  },
+
+  renderUnsupported(node) {
+    return nodeShell(
+      node,
+      ['builder-unsupported'],
+      `<strong>Unsupported component</strong><span>${escapeHtml(node.type)}</span>`
+    );
+  },
+
+  editRenderers: {
+    section(node) {
+      const content = renderChildren(node) || renderEmptyDropHint(node);
+      return nodeShell(node, ['builder-drop-capable'], content, { tag: 'section', dropZone: node.id });
+    },
+
+    container(node) {
+      const content = renderChildren(node) || renderEmptyDropHint(node);
+      return nodeShell(node, ['builder-drop-capable'], content, { dropZone: node.id });
+    },
+
+    columns(node) {
+      const count = Math.max(1, Number(node.props.columns) || 2);
+      const children = renderChildren(node) || Array.from({ length: count }, (_, index) => (
+        `<div class="builder-column-placeholder">Column ${index + 1}</div>`
+      )).join('');
+
+      return nodeShell(node, ['builder-drop-capable'], children, { dropZone: node.id });
+    },
+
+    sidebarLayout(node) {
+      const children = renderChildren(node) || '<div class="builder-sidebar-preview">Sidebar</div><div class="builder-main-preview">Content</div>';
+      return nodeShell(node, ['builder-drop-capable'], children, { dropZone: node.id });
+    },
+
+    spacer(node) {
+      return nodeShell(node, [], '<span class="builder-spacer-label">Spacer</span>');
+    },
+
+    heading(node) {
+      const level = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(node.props.level) ? node.props.level : 'h2';
+      return nodeShell(node, [], escapeHtml(node.props.text || 'Heading'), { tag: level });
+    },
+
+    paragraph(node) {
+      return nodeShell(node, [], escapeHtml(node.props.text || 'Write a paragraph here.'), { tag: 'p' });
+    },
+
+    button(node) {
+      return nodeShell(node, [], escapeHtml(node.props.text || 'Button'), { tag: 'a' });
+    },
+
+    image(node) {
+      const alt = escapeHtml(node.props.alt || '');
+      const src = escapeHtml(node.props.src || '');
+      return nodeShell(node, [], `<img src="${src}" alt="${alt}">`);
+    },
+
+    card(node) {
+      return nodeShell(
+        node,
+        [],
+        `<h3>${escapeHtml(node.props.title || 'Card title')}</h3><p>${escapeHtml(node.props.text || 'Card content')}</p>`
+      );
+    },
+
+    cardList(node) {
+      const items = Array.isArray(node.props.items) ? node.props.items : [];
+      const cards = items.map((item) => (
+        `<article class="builder-card-list-item"><h3>${escapeHtml(item.title || 'Card title')}</h3><p>${escapeHtml(item.text || '')}</p></article>`
+      )).join('');
+
+      return nodeShell(node, [], cards || '<div class="builder-empty-drop">No cards yet</div>');
+    },
+
+    input(node) {
+      return nodeShell(
+        node,
+        [],
+        `<label>${escapeHtml(node.props.label || 'Input')}</label><input type="text" placeholder="${escapeHtml(node.props.placeholder || '')}" readonly tabindex="-1">`
+      );
+    },
+
+    textarea(node) {
+      return nodeShell(
+        node,
+        [],
+        `<label>${escapeHtml(node.props.label || 'Textarea')}</label><textarea placeholder="${escapeHtml(node.props.placeholder || '')}" readonly tabindex="-1"></textarea>`
+      );
+    },
+
+    checkbox(node) {
+      return nodeShell(
+        node,
+        [],
+        `<label class="builder-checkbox-label"><input type="checkbox" tabindex="-1"> <span>${escapeHtml(node.props.label || 'Checkbox')}</span></label>`
+      );
+    },
+
+    select(node) {
+      const options = (Array.isArray(node.props.options) ? node.props.options : []).map((option) => (
+        `<option>${escapeHtml(option)}</option>`
+      )).join('');
+
+      return nodeShell(
+        node,
+        [],
+        `<label>${escapeHtml(node.props.label || 'Select')}</label><select tabindex="-1">${options}</select>`
+      );
+    },
+
+    formGroup(node) {
+      const content = `<h3>${escapeHtml(node.props.title || 'Form group')}</h3>${renderChildren(node) || renderEmptyDropHint(node)}`;
+      return nodeShell(node, ['builder-drop-capable'], content, { tag: 'form', dropZone: node.id });
+    },
+
+    tabs(node) {
+      const tabs = Array.isArray(node.props.tabs) ? node.props.tabs : [];
+      const tabButtons = tabs.map((tab, index) => (
+        `<button type="button" class="${index === 0 ? 'is-active' : ''}" tabindex="-1">${escapeHtml(tab.label || `Tab ${index + 1}`)}</button>`
+      )).join('');
+      const activeContent = tabs[0]?.content || 'Tab content';
+
+      return nodeShell(
+        node,
+        [],
+        `<div class="builder-tabs-list">${tabButtons}</div><div class="builder-tab-panel">${escapeHtml(activeContent)}</div>`
+      );
+    },
+
+    accordion(node) {
+      const items = Array.isArray(node.props.items) ? node.props.items : [];
+      const content = items.map((item, index) => (
+        `<details ${index === 0 ? 'open' : ''}><summary>${escapeHtml(item.title || `Item ${index + 1}`)}</summary><p>${escapeHtml(item.content || '')}</p></details>`
+      )).join('');
+
+      return nodeShell(node, [], content || '<div class="builder-empty-drop">No accordion items</div>');
+    },
+
+    modal(node) {
+      return nodeShell(
+        node,
+        [],
+        `<button type="button" tabindex="-1">${escapeHtml(node.props.buttonText || 'Open modal')}</button><div class="builder-modal-preview"><h3>${escapeHtml(node.props.title || 'Modal title')}</h3><p>${escapeHtml(node.props.content || 'Modal content')}</p></div>`
+      );
+    },
+
+    table(node) {
+      const columns = Array.isArray(node.props.columns) ? node.props.columns : [];
+      const rows = Array.isArray(node.props.rows) ? node.props.rows : [];
+      const headers = columns.map((column) => `<th>${escapeHtml(column)}</th>`).join('');
+      const bodyRows = rows.map((row) => (
+        `<tr>${columns.map((_, index) => `<td>${escapeHtml(row[index] || '')}</td>`).join('')}</tr>`
+      )).join('');
+
+      return nodeShell(node, [], `<table><thead><tr>${headers}</tr></thead><tbody>${bodyRows}</tbody></table>`);
+    },
+
+    navbar(node) {
+      const links = (Array.isArray(node.props.links) ? node.props.links : []).map((link) => (
+        `<a href="#">${escapeHtml(link)}</a>`
+      )).join('');
+
+      return nodeShell(node, [], `<strong>${escapeHtml(node.props.brand || 'Brand')}</strong><nav>${links}</nav>`, { tag: 'header' });
+    }
+  }
+};
+
+function renderInspector() {
+  const inspector = document.querySelector('#inspector');
+
+  if (!inspector) {
+    return;
+  }
+
+  const selectedNode = appState.selectedNodeId ? findNode(appState.selectedNodeId) : null;
+
+  if (!selectedNode) {
+    inspector.className = 'inspector empty-state';
+    inspector.textContent = 'Select a component to edit it.';
+    return;
+  }
+
+  const registryEntry = componentRegistry[selectedNode.type];
+  inspector.className = 'inspector inspector-summary';
+  inspector.innerHTML = `
+    <div>
+      <p class="inspector-kicker">Selected</p>
+      <h3>${escapeHtml(registryEntry?.label || selectedNode.type)}</h3>
+      <dl>
+        <dt>ID</dt>
+        <dd>${escapeHtml(selectedNode.id)}</dd>
+        <dt>Type</dt>
+        <dd>${escapeHtml(selectedNode.type)}</dd>
+        <dt>Children</dt>
+        <dd>${(selectedNode.children || []).length}</dd>
+      </dl>
+    </div>
+  `;
+}
+
+function samplePageModel() {
+  const navbar = createNode('navbar', {
+    id: 'sample-navbar',
+    props: { brand: 'Northstar Studio', links: ['Services', 'Work', 'Contact'] }
+  });
+  const heading = createNode('heading', {
+    id: 'sample-heading',
+    props: { text: 'Build polished pages from simple blocks', level: 'h1' },
+    styles: { color: '#142033', margin: '0 0 14px' }
+  });
+  const paragraph = createNode('paragraph', {
+    id: 'sample-paragraph',
+    props: { text: 'Compose layout, content, forms, and interactive previews on a model-driven canvas.' }
+  });
+  const button = createNode('button', {
+    id: 'sample-button',
+    props: { text: 'Start building', href: '#' }
+  });
+  const cards = createNode('cardList', {
+    id: 'sample-card-list',
+    props: {
+      items: [
+        { title: 'Model first', text: 'Every component is rendered from JSON.' },
+        { title: 'Fast selection', text: 'Click any block to inspect its state.' },
+        { title: 'Export ready', text: 'Future tasks turn the model into files.' }
+      ]
+    }
+  });
+  const tabs = createNode('tabs', {
+    id: 'sample-tabs',
+    props: {
+      tabs: [
+        { label: 'Canvas', content: 'Preview responsive composition directly in the editor.' },
+        { label: 'Inspector', content: 'Tune props and styles from a focused editing panel.' }
+      ]
+    }
+  });
+  const accordion = createNode('accordion', {
+    id: 'sample-accordion',
+    props: {
+      items: [
+        { title: 'Can I nest components?', content: 'Sections, containers, and forms are prepared as drop targets.' },
+        { title: 'What renders today?', content: 'All registry components now have edit-mode previews.' }
+      ]
+    }
+  });
+  const formGroup = createNode('formGroup', {
+    id: 'sample-form-group',
+    props: { title: 'Project inquiry' },
+    children: [
+      createNode('input', { id: 'sample-input', props: { label: 'Name', placeholder: 'Jane Lee' } }),
+      createNode('select', { id: 'sample-select', props: { label: 'Budget', options: ['Starter', 'Growth', 'Enterprise'] } }),
+      createNode('textarea', { id: 'sample-textarea', props: { label: 'Brief', placeholder: 'Tell us what you want to build' } }),
+      createNode('checkbox', { id: 'sample-checkbox', props: { label: 'Send me a project checklist' } })
+    ]
+  });
+  const table = createNode('table', {
+    id: 'sample-table',
+    props: {
+      columns: ['Phase', 'Status', 'Owner'],
+      rows: [
+        ['Discovery', 'Done', 'Design'],
+        ['Canvas', 'Active', 'Engineering'],
+        ['Export', 'Next', 'Product']
+      ]
+    }
+  });
+  const modal = createNode('modal', {
+    id: 'sample-modal',
+    props: { buttonText: 'Preview modal', title: 'Modal preview', content: 'Modal content renders in-place while editing.' }
+  });
+  const card = createNode('card', {
+    id: 'sample-card',
+    props: { title: 'Standalone card', text: 'Single card rendering is available alongside card lists.' }
+  });
+  const image = createNode('image', {
+    id: 'sample-image',
+    props: { alt: 'Desk with design materials' }
+  });
+  const spacer = createNode('spacer', { id: 'sample-spacer' });
+  const columns = createNode('columns', {
+    id: 'sample-columns',
+    children: [card, image]
+  });
+  const sidebarLayout = createNode('sidebarLayout', {
+    id: 'sample-sidebar-layout',
+    children: [
+      createNode('heading', { id: 'sample-sidebar-heading', props: { text: 'Plan notes', level: 'h3' } }),
+      createNode('paragraph', { id: 'sample-sidebar-copy', props: { text: 'Sidebar layouts can accept content children for later drag-and-drop work.' } })
+    ]
+  });
+  const container = createNode('container', {
+    id: 'sample-container',
+    children: [navbar, heading, paragraph, button, cards, tabs, accordion, formGroup, table, modal, spacer, columns, sidebarLayout]
+  });
+  const section = createNode('section', {
+    id: 'sample-section',
+    styles: { padding: '40px', backgroundColor: '#ffffff' },
+    children: [container]
+  });
+
+  return {
+    id: 'root',
+    type: 'page',
+    props: {},
+    styles: {},
+    children: [section]
+  };
 }
 
 function renderPalette() {
@@ -131,5 +517,34 @@ function renderPalette() {
 
 document.addEventListener('DOMContentLoaded', () => {
   renderPalette();
+  renderer.renderCanvas();
+  renderInspector();
+
+  const canvas = document.querySelector('#canvas');
+  const sampleButton = document.querySelector('#loadSampleBtn');
+
+  if (canvas) {
+    canvas.addEventListener('click', (event) => {
+      const selectedElement = event.target.closest('[data-node-id]');
+
+      if (!selectedElement || !canvas.contains(selectedElement)) {
+        return;
+      }
+
+      appState.selectedNodeId = selectedElement.dataset.nodeId;
+      renderer.renderCanvas();
+      renderInspector();
+    });
+  }
+
+  if (sampleButton) {
+    sampleButton.addEventListener('click', () => {
+      appState.pageModel = samplePageModel();
+      appState.selectedNodeId = null;
+      renderer.renderCanvas();
+      renderInspector();
+    });
+  }
+
   console.log('UI Builder ready');
 });
