@@ -321,6 +321,65 @@ function refreshAfterModelEdit() {
   savePageIfPresent();
 }
 
+function scrollSelectedNodeIntoView() {
+  window.requestAnimationFrame(() => {
+    const selectedElement = document.querySelector('.builder-node.is-selected');
+    selectedElement?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  });
+}
+
+function addComponentFromPalette(componentType) {
+  const registryEntry = componentRegistry[componentType];
+
+  if (!registryEntry) {
+    notifications.show('Unknown component');
+    return;
+  }
+
+  const selectedNode = findNode(appState.selectedNodeId);
+  let parentNode = null;
+  let insertIndex = null;
+
+  if (selectedNode && nodeCanAccept(selectedNode, componentType)) {
+    parentNode = selectedNode;
+  } else if (selectedNode) {
+    const selectedParent = findNodeParent(selectedNode.id);
+
+    if (selectedParent && nodeCanAccept(selectedParent, componentType)) {
+      parentNode = selectedParent;
+      insertIndex = selectedParent.children.findIndex((childNode) => childNode.id === selectedNode.id) + 1;
+    }
+  }
+
+  if (!parentNode && nodeCanAccept(appState.pageModel, componentType)) {
+    parentNode = appState.pageModel;
+  }
+
+  if (!parentNode && componentType !== 'section' && nodeCanAccept(appState.pageModel, 'section')) {
+    const sectionNode = createNode('section');
+    const newNode = createNode(componentType);
+    insertNode(sectionNode, newNode);
+    insertNode(appState.pageModel, sectionNode);
+    appState.selectedNodeId = newNode.id;
+    refreshAfterModelEdit();
+    scrollSelectedNodeIntoView();
+    notifications.show(`Added ${registryEntry.label} in a new section`);
+    return;
+  }
+
+  if (!parentNode) {
+    notifications.show(`Select a container that accepts ${registryEntry.label}`);
+    return;
+  }
+
+  const newNode = createNode(componentType);
+  insertNode(parentNode, newNode, insertIndex);
+  appState.selectedNodeId = newNode.id;
+  refreshAfterModelEdit();
+  scrollSelectedNodeIntoView();
+  notifications.show(`Added ${registryEntry.label}`);
+}
+
 function refreshAfterInspectorEdit(sourceElement) {
   const focusSelector = inspectorFocusSelector(sourceElement);
   const selectionRange = inspectorSelectionRange(sourceElement);
@@ -2306,6 +2365,16 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     palette.addEventListener('dragend', clearDragState);
+
+    palette.addEventListener('click', (event) => {
+      const paletteItem = event.target.closest('.palette-item');
+
+      if (!paletteItem) {
+        return;
+      }
+
+      addComponentFromPalette(paletteItem.dataset.componentType);
+    });
   }
 
   if (canvas) {
