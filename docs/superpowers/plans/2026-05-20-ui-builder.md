@@ -361,31 +361,31 @@ git -c safe.directory=C:/Users/hjw/Documents/codex-workspace/ui-builder commit -
 - Modify: `styles.css`
 - Modify: `docs/superpowers/plans/2026-05-20-ui-builder.md`
 
-- [ ] **Step 1: Generate export HTML**
+- [x] **Step 1: Generate export HTML**
 
 Add `exporter.generateHtml()` that returns a complete HTML document referencing `styles.css` and `script.js`. It should render only user content, not builder controls.
 
-- [ ] **Step 2: Generate export CSS**
+- [x] **Step 2: Generate export CSS**
 
 Add `exporter.generateCss()` with base styles, component styles, responsive rules, and node-specific style classes.
 
-- [ ] **Step 3: Generate export JS**
+- [x] **Step 3: Generate export JS**
 
 Add `exporter.generateJs()` with a `DOMContentLoaded` listener for tabs, accordion, and modal interactions.
 
-- [ ] **Step 4: Wire code panel tabs**
+- [x] **Step 4: Wire code panel tabs**
 
 When code tab buttons are clicked, update `appState.activeCodeTab` and render the relevant code into `#codeOutput`.
 
-- [ ] **Step 5: Wire copy and downloads**
+- [x] **Step 5: Wire copy and downloads**
 
 Use `navigator.clipboard.writeText()` for copy, with a textarea fallback. Use Blob URLs for separate `index.html`, `styles.css`, and `script.js` downloads.
 
-- [ ] **Step 6: Verify export**
+- [x] **Step 6: Verify export**
 
 Load sample, switch between HTML/CSS/JS tabs, copy each tab, download each file, and open the downloaded `index.html` next to downloaded `styles.css` and `script.js`. Expected: exported tabs, accordion, and modal work without builder UI.
 
-- [ ] **Step 7: Commit export**
+- [x] **Step 7: Commit export**
 
 Run:
 

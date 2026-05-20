@@ -307,10 +307,7 @@ function findClosestAcceptingParent(startElement, childType, options = {}) {
 function refreshApp() {
   renderer.renderCanvas();
   renderInspector();
-
-  if (typeof renderCodeOutput === 'function') {
-    renderCodeOutput();
-  }
+  exporter.renderCodePanel();
 }
 
 function savePageIfPresent() {
@@ -414,6 +411,14 @@ function stylesToString(styles = {}) {
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
     .map(([key, value]) => `${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}: ${value}`)
     .join('; ');
+}
+
+function toKebabCase(value) {
+  return String(value || '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase();
 }
 
 function normalizeClassName(value) {
@@ -646,6 +651,675 @@ const renderer = {
       )).join('');
 
       return nodeShell(node, [], `<strong>${editableText(node.props.brand || 'Brand', { 'data-inline-prop-key': 'brand' })}</strong><nav>${links}</nav>`, { tag: 'header' });
+    }
+  }
+};
+
+const exporter = {
+  codeByTab: {
+    html: () => exporter.generateHtml(),
+    css: () => exporter.generateCss(),
+    js: () => exporter.generateJs()
+  },
+
+  generateHtml() {
+    const content = this.renderChildren(appState.pageModel);
+
+    return [
+      '<!doctype html>',
+      '<html lang="en">',
+      '  <head>',
+      '    <meta charset="utf-8">',
+      '    <meta name="viewport" content="width=device-width, initial-scale=1">',
+      '    <title>Exported Page</title>',
+      '    <link rel="stylesheet" href="styles.css">',
+      '  </head>',
+      '  <body>',
+      '    <main class="ui-page">',
+      content ? this.indent(content, 6) : '      ',
+      '    </main>',
+      '    <script src="script.js"></script>',
+      '  </body>',
+      '</html>'
+    ].join('\n');
+  },
+
+  generateCss() {
+    const nodeRules = this.collectNodes(appState.pageModel)
+      .filter((node) => node.id !== 'root' && stylesToString(node.styles))
+      .map((node) => this.rule(`.${this.nodeClass(node)}`, node.styles))
+      .join('\n\n');
+
+    return [
+      ':root {',
+      '  color-scheme: light;',
+      '  --ui-bg: #f6f8fb;',
+      '  --ui-surface: #ffffff;',
+      '  --ui-border: #d0d5dd;',
+      '  --ui-text: #101828;',
+      '  --ui-muted: #475467;',
+      '  --ui-accent: #2563eb;',
+      '  --ui-accent-soft: #dbeafe;',
+      '  --ui-shadow: 0 18px 40px rgba(16, 24, 40, 0.12);',
+      '}',
+      '',
+      '* {',
+      '  box-sizing: border-box;',
+      '}',
+      '',
+      'body {',
+      '  margin: 0;',
+      '  background: var(--ui-bg);',
+      '  color: var(--ui-text);',
+      '  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;',
+      '  line-height: 1.5;',
+      '}',
+      '',
+      'img {',
+      '  max-width: 100%;',
+      '  height: auto;',
+      '}',
+      '',
+      'button,',
+      'input,',
+      'textarea,',
+      'select {',
+      '  font: inherit;',
+      '}',
+      '',
+      'button,',
+      '.ui-button {',
+      '  min-height: 40px;',
+      '  border: 1px solid var(--ui-border);',
+      '  border-radius: 8px;',
+      '  background: var(--ui-surface);',
+      '  color: var(--ui-text);',
+      '  cursor: pointer;',
+      '}',
+      '',
+      '.ui-page {',
+      '  min-height: 100vh;',
+      '}',
+      '',
+      '.ui-section {',
+      '  display: grid;',
+      '  gap: 18px;',
+      '}',
+      '',
+      '.ui-container {',
+      '  display: grid;',
+      '  gap: 18px;',
+      '  margin: 0 auto;',
+      '}',
+      '',
+      '.ui-columns {',
+      '  display: grid;',
+      '  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));',
+      '}',
+      '',
+      '.ui-sidebar-layout {',
+      '  display: grid;',
+      '  grid-template-columns: minmax(160px, 0.35fr) minmax(220px, 1fr);',
+      '}',
+      '',
+      '.ui-heading,',
+      '.ui-paragraph {',
+      '  overflow-wrap: anywhere;',
+      '}',
+      '',
+      '.ui-button {',
+      '  display: inline-flex;',
+      '  align-items: center;',
+      '  justify-content: center;',
+      '  width: fit-content;',
+      '  text-decoration: none;',
+      '  font-weight: 800;',
+      '}',
+      '',
+      '.ui-image img {',
+      '  display: block;',
+      '  width: 100%;',
+      '  border-radius: inherit;',
+      '}',
+      '',
+      '.ui-card h3,',
+      '.ui-card-list-item h3,',
+      '.ui-form-group h3,',
+      '.ui-modal-dialog h3 {',
+      '  margin: 0 0 8px;',
+      '  font-size: 18px;',
+      '  line-height: 1.25;',
+      '}',
+      '',
+      '.ui-card p,',
+      '.ui-card-list-item p,',
+      '.ui-modal-dialog p {',
+      '  margin: 0;',
+      '  color: var(--ui-muted);',
+      '}',
+      '',
+      '.ui-card-list {',
+      '  display: grid;',
+      '  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));',
+      '}',
+      '',
+      '.ui-card-list-item {',
+      '  padding: 18px;',
+      '  border: 1px solid var(--ui-border);',
+      '  border-radius: 8px;',
+      '  background: var(--ui-surface);',
+      '}',
+      '',
+      '.ui-form-group {',
+      '  display: grid;',
+      '  gap: 12px;',
+      '}',
+      '',
+      '.ui-input,',
+      '.ui-textarea,',
+      '.ui-select {',
+      '  display: grid;',
+      '  gap: 6px;',
+      '}',
+      '',
+      '.ui-input label,',
+      '.ui-textarea label,',
+      '.ui-select label,',
+      '.ui-checkbox-label {',
+      '  font-size: 13px;',
+      '  font-weight: 800;',
+      '}',
+      '',
+      '.ui-input input,',
+      '.ui-textarea textarea,',
+      '.ui-select select {',
+      '  width: 100%;',
+      '  min-height: 40px;',
+      '  padding: 9px 11px;',
+      '  border: 1px solid var(--ui-border);',
+      '  border-radius: 7px;',
+      '  background: var(--ui-surface);',
+      '  color: var(--ui-text);',
+      '}',
+      '',
+      '.ui-textarea textarea {',
+      '  min-height: 88px;',
+      '  resize: vertical;',
+      '}',
+      '',
+      '.ui-checkbox-label {',
+      '  display: inline-flex;',
+      '  align-items: center;',
+      '  gap: 8px;',
+      '}',
+      '',
+      '.ui-tabs {',
+      '  display: grid;',
+      '  gap: 12px;',
+      '}',
+      '',
+      '.ui-tabs-list {',
+      '  display: flex;',
+      '  flex-wrap: wrap;',
+      '  gap: 8px;',
+      '}',
+      '',
+      '.ui-tabs-list button {',
+      '  padding: 0 12px;',
+      '}',
+      '',
+      '.ui-tabs-list button.is-active,',
+      '.ui-accordion-trigger.is-active {',
+      '  border-color: var(--ui-accent);',
+      '  background: var(--ui-accent-soft);',
+      '  color: #1d4ed8;',
+      '}',
+      '',
+      '.ui-tab-panel,',
+      '.ui-accordion-panel {',
+      '  padding: 16px;',
+      '  border: 1px solid var(--ui-border);',
+      '  border-radius: 8px;',
+      '  background: var(--ui-surface);',
+      '}',
+      '',
+      '.ui-accordion {',
+      '  overflow: hidden;',
+      '  background: var(--ui-surface);',
+      '}',
+      '',
+      '.ui-accordion-item + .ui-accordion-item {',
+      '  border-top: 1px solid var(--ui-border);',
+      '}',
+      '',
+      '.ui-accordion-trigger {',
+      '  width: 100%;',
+      '  padding: 13px 16px;',
+      '  border: 0;',
+      '  border-radius: 0;',
+      '  text-align: left;',
+      '  font-weight: 800;',
+      '}',
+      '',
+      '.ui-modal {',
+      '  display: grid;',
+      '  justify-items: start;',
+      '  gap: 12px;',
+      '}',
+      '',
+      '.ui-modal-backdrop {',
+      '  position: fixed;',
+      '  inset: 0;',
+      '  display: grid;',
+      '  place-items: center;',
+      '  padding: 24px;',
+      '  background: rgba(16, 24, 40, 0.5);',
+      '  z-index: 20;',
+      '}',
+      '',
+      '.ui-modal-backdrop[hidden],',
+      '.ui-tab-panel[hidden],',
+      '.ui-accordion-panel[hidden] {',
+      '  display: none;',
+      '}',
+      '',
+      '.ui-modal-dialog {',
+      '  width: min(100%, 520px);',
+      '  padding: 22px;',
+      '  border-radius: 8px;',
+      '  background: var(--ui-surface);',
+      '  box-shadow: var(--ui-shadow);',
+      '}',
+      '',
+      '.ui-modal-close {',
+      '  margin-top: 16px;',
+      '  padding: 0 12px;',
+      '}',
+      '',
+      '.ui-table {',
+      '  overflow: auto;',
+      '}',
+      '',
+      '.ui-table table {',
+      '  width: 100%;',
+      '  border-collapse: collapse;',
+      '  background: var(--ui-surface);',
+      '}',
+      '',
+      '.ui-table th,',
+      '.ui-table td {',
+      '  padding: 11px 12px;',
+      '  border: 1px solid var(--ui-border);',
+      '  text-align: left;',
+      '}',
+      '',
+      '.ui-table th {',
+      '  background: #f8fafc;',
+      '  font-size: 13px;',
+      '}',
+      '',
+      '.ui-navbar {',
+      '  display: flex;',
+      '  align-items: center;',
+      '  justify-content: space-between;',
+      '  gap: 18px;',
+      '  border-radius: 8px;',
+      '}',
+      '',
+      '.ui-navbar strong {',
+      '  font-size: 18px;',
+      '}',
+      '',
+      '.ui-navbar nav {',
+      '  display: flex;',
+      '  flex-wrap: wrap;',
+      '  gap: 12px;',
+      '}',
+      '',
+      '.ui-navbar a {',
+      '  color: inherit;',
+      '  text-decoration: none;',
+      '  font-weight: 800;',
+      '}',
+      '',
+      '@media (max-width: 760px) {',
+      '  .ui-sidebar-layout {',
+      '    grid-template-columns: 1fr;',
+      '  }',
+      '',
+      '  .ui-navbar {',
+      '    align-items: flex-start;',
+      '    flex-direction: column;',
+      '  }',
+      '}',
+      nodeRules ? `\n${nodeRules}` : ''
+    ].join('\n').trimEnd();
+  },
+
+  generateJs() {
+    return [
+      "document.addEventListener('DOMContentLoaded', () => {",
+      "  document.querySelectorAll('.ui-tabs').forEach((tabs) => {",
+      "    const buttons = Array.from(tabs.querySelectorAll('[data-tab-index]'));",
+      "    const panels = Array.from(tabs.querySelectorAll('.ui-tab-panel'));",
+      '',
+      "    buttons.forEach((button) => {",
+      "      button.addEventListener('click', () => {",
+      "        const index = button.dataset.tabIndex;",
+      '',
+      "        buttons.forEach((item) => {",
+      "          const active = item.dataset.tabIndex === index;",
+      "          item.classList.toggle('is-active', active);",
+      "          item.setAttribute('aria-selected', active ? 'true' : 'false');",
+      '        });',
+      '',
+      "        panels.forEach((panel) => {",
+      "          panel.hidden = panel.dataset.tabPanel !== index;",
+      '        });',
+      '      });',
+      '    });',
+      '  });',
+      '',
+      "  document.querySelectorAll('.ui-accordion').forEach((accordion) => {",
+      "    accordion.querySelectorAll('.ui-accordion-trigger').forEach((trigger) => {",
+      "      trigger.addEventListener('click', () => {",
+      "        const panel = trigger.nextElementSibling;",
+      "        const expanded = trigger.getAttribute('aria-expanded') === 'true';",
+      "        trigger.setAttribute('aria-expanded', expanded ? 'false' : 'true');",
+      "        trigger.classList.toggle('is-active', !expanded);",
+      '',
+      "        if (panel) {",
+      "          panel.hidden = expanded;",
+      '        }',
+      '      });',
+      '    });',
+      '  });',
+      '',
+      "  document.querySelectorAll('.ui-modal').forEach((modal) => {",
+      "    const openButton = modal.querySelector('[data-modal-open]');",
+      "    const backdrop = modal.querySelector('.ui-modal-backdrop');",
+      "    const closeButtons = modal.querySelectorAll('[data-modal-close]');",
+      '',
+      "    const closeModal = () => {",
+      "      if (backdrop) {",
+      "        backdrop.hidden = true;",
+      '      }',
+      '    };',
+      '',
+      "    if (openButton) {",
+      "      openButton.addEventListener('click', () => {",
+      "        if (backdrop) {",
+      "          backdrop.hidden = false;",
+      '        }',
+      '      });',
+      '    }',
+      '',
+      "    closeButtons.forEach((button) => button.addEventListener('click', closeModal));",
+      '',
+      "    if (backdrop) {",
+      "      backdrop.addEventListener('click', (event) => {",
+      "        if (event.target === backdrop) {",
+      "          closeModal();",
+      '        }',
+      '      });',
+      '    }',
+      '  });',
+      '});'
+    ].join('\n');
+  },
+
+  renderCodePanel() {
+    const codeOutput = document.querySelector('#codeOutput');
+
+    if (!codeOutput) {
+      return;
+    }
+
+    if (!this.codeByTab[appState.activeCodeTab]) {
+      appState.activeCodeTab = 'html';
+    }
+
+    codeOutput.textContent = this.codeByTab[appState.activeCodeTab]();
+    document.querySelectorAll('.code-tab').forEach((button) => {
+      button.classList.toggle('is-active', button.dataset.codeTab === appState.activeCodeTab);
+    });
+  },
+
+  copyActiveCode() {
+    const code = this.codeByTab[appState.activeCodeTab]?.() || this.generateHtml();
+
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(code)
+        .then(() => notifications.show('Code copied'))
+        .catch(() => this.copyWithTextareaFallback(code));
+      return;
+    }
+
+    this.copyWithTextareaFallback(code);
+  },
+
+  copyWithTextareaFallback(code) {
+    const textarea = document.createElement('textarea');
+    textarea.value = code;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '-9999px';
+    document.body.append(textarea);
+    textarea.select();
+
+    let copied = false;
+
+    try {
+      copied = document.execCommand('copy');
+    } catch (error) {
+      copied = false;
+    }
+
+    textarea.remove();
+    notifications.show(copied ? 'Code copied' : 'Copy failed');
+  },
+
+  download(filename, content, type) {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    notifications.show(`Downloaded ${filename}`);
+  },
+
+  downloadHtml() {
+    this.download('index.html', this.generateHtml(), 'text/html;charset=utf-8');
+  },
+
+  downloadCss() {
+    this.download('styles.css', this.generateCss(), 'text/css;charset=utf-8');
+  },
+
+  downloadJs() {
+    this.download('script.js', this.generateJs(), 'text/javascript;charset=utf-8');
+  },
+
+  renderChildren(node) {
+    return (node.children || []).map((childNode) => this.renderNode(childNode)).join('\n');
+  },
+
+  renderNode(node) {
+    const render = this.renderers[node.type];
+    return render ? render.call(this, node) : '';
+  },
+
+  nodeClass(node) {
+    return `node-${toKebabCase(node.id) || 'item'}`;
+  },
+
+  typeClass(node) {
+    return `ui-${toKebabCase(node.type) || 'component'}`;
+  },
+
+  classAttribute(node, extraClasses = []) {
+    const classes = [
+      'ui-node',
+      this.typeClass(node),
+      this.nodeClass(node),
+      ...extraClasses,
+      normalizeClassName(node.props && node.props.className)
+    ].filter(Boolean);
+
+    return `class="${classes.join(' ')}"`;
+  },
+
+  shell(node, extraClasses, content, options = {}) {
+    const tag = options.tag || 'div';
+    return `<${tag} ${this.classAttribute(node, extraClasses)}>${content}</${tag}>`;
+  },
+
+  indent(content, spaces) {
+    const padding = ' '.repeat(spaces);
+    return String(content).split('\n').map((line) => `${padding}${line}`).join('\n');
+  },
+
+  rule(selector, styles) {
+    const declarations = Object.entries(styles || {})
+      .filter(([, value]) => value !== undefined && value !== null && value !== '')
+      .map(([key, value]) => `  ${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}: ${value};`)
+      .join('\n');
+
+    return `${selector} {\n${declarations}\n}`;
+  },
+
+  collectNodes(node) {
+    return [node, ...(node.children || []).flatMap((childNode) => this.collectNodes(childNode))];
+  },
+
+  renderers: {
+    section(node) {
+      return this.shell(node, [], this.renderChildren(node), { tag: 'section' });
+    },
+
+    container(node) {
+      return this.shell(node, [], this.renderChildren(node));
+    },
+
+    columns(node) {
+      return this.shell(node, [], this.renderChildren(node));
+    },
+
+    sidebarLayout(node) {
+      return this.shell(node, [], this.renderChildren(node));
+    },
+
+    spacer(node) {
+      return this.shell(node, [], '');
+    },
+
+    heading(node) {
+      const level = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(node.props.level) ? node.props.level : 'h2';
+      return this.shell(node, [], escapeHtml(node.props.text || 'Heading'), { tag: level });
+    },
+
+    paragraph(node) {
+      return this.shell(node, [], escapeHtml(node.props.text || 'Write a paragraph here.'), { tag: 'p' });
+    },
+
+    button(node) {
+      const href = escapeHtml(node.props.href || '#');
+      return `<a ${this.classAttribute(node)} href="${href}">${escapeHtml(node.props.text || 'Button')}</a>`;
+    },
+
+    image(node) {
+      const alt = escapeHtml(node.props.alt || '');
+      const src = escapeHtml(node.props.src || '');
+      return this.shell(node, [], `<img src="${src}" alt="${alt}">`);
+    },
+
+    card(node) {
+      return this.shell(node, [], `<h3>${escapeHtml(node.props.title || 'Card title')}</h3><p>${escapeHtml(node.props.text || 'Card content')}</p>`, { tag: 'article' });
+    },
+
+    cardList(node) {
+      const items = Array.isArray(node.props.items) ? node.props.items : [];
+      const cards = items.map((item) => (
+        `<article class="ui-card-list-item"><h3>${escapeHtml(item.title || 'Card title')}</h3><p>${escapeHtml(item.text || '')}</p></article>`
+      )).join('\n');
+
+      return this.shell(node, [], cards);
+    },
+
+    input(node) {
+      return this.shell(node, [], `<label>${escapeHtml(node.props.label || 'Input')}</label><input type="text" placeholder="${escapeHtml(node.props.placeholder || '')}">`);
+    },
+
+    textarea(node) {
+      return this.shell(node, [], `<label>${escapeHtml(node.props.label || 'Textarea')}</label><textarea placeholder="${escapeHtml(node.props.placeholder || '')}"></textarea>`);
+    },
+
+    checkbox(node) {
+      return this.shell(node, [], `<label class="ui-checkbox-label"><input type="checkbox"> <span>${escapeHtml(node.props.label || 'Checkbox')}</span></label>`);
+    },
+
+    select(node) {
+      const options = (Array.isArray(node.props.options) ? node.props.options : []).map((option) => (
+        `<option>${escapeHtml(option)}</option>`
+      )).join('');
+
+      return this.shell(node, [], `<label>${escapeHtml(node.props.label || 'Select')}</label><select>${options}</select>`);
+    },
+
+    formGroup(node) {
+      return this.shell(node, [], `<h3>${escapeHtml(node.props.title || 'Form group')}</h3>\n${this.renderChildren(node)}`, { tag: 'form' });
+    },
+
+    tabs(node) {
+      const tabs = Array.isArray(node.props.tabs) ? node.props.tabs : [];
+      const buttons = tabs.map((tab, index) => (
+        `<button type="button" class="${index === 0 ? 'is-active' : ''}" data-tab-index="${index}" role="tab" aria-selected="${index === 0 ? 'true' : 'false'}">${escapeHtml(tab.label || `Tab ${index + 1}`)}</button>`
+      )).join('\n');
+      const panels = tabs.map((tab, index) => (
+        `<div class="ui-tab-panel" data-tab-panel="${index}" role="tabpanel" ${index === 0 ? '' : 'hidden'}>${escapeHtml(tab.content || '')}</div>`
+      )).join('\n');
+
+      return this.shell(node, [], `<div class="ui-tabs-list" role="tablist">\n${buttons}\n</div>\n${panels}`);
+    },
+
+    accordion(node) {
+      const items = Array.isArray(node.props.items) ? node.props.items : [];
+      const content = items.map((item, index) => (
+        `<div class="ui-accordion-item"><button type="button" class="ui-accordion-trigger ${index === 0 ? 'is-active' : ''}" aria-expanded="${index === 0 ? 'true' : 'false'}">${escapeHtml(item.title || `Item ${index + 1}`)}</button><div class="ui-accordion-panel" ${index === 0 ? '' : 'hidden'}><p>${escapeHtml(item.content || '')}</p></div></div>`
+      )).join('\n');
+
+      return this.shell(node, [], content);
+    },
+
+    modal(node) {
+      return this.shell(
+        node,
+        [],
+        `<button type="button" data-modal-open>${escapeHtml(node.props.buttonText || 'Open modal')}</button><div class="ui-modal-backdrop" hidden><div class="ui-modal-dialog" role="dialog" aria-modal="true"><h3>${escapeHtml(node.props.title || 'Modal title')}</h3><p>${escapeHtml(node.props.content || 'Modal content')}</p><button class="ui-modal-close" type="button" data-modal-close>Close</button></div></div>`
+      );
+    },
+
+    table(node) {
+      const columns = Array.isArray(node.props.columns) ? node.props.columns : [];
+      const rows = Array.isArray(node.props.rows) ? node.props.rows : [];
+      const headers = columns.map((column) => `<th>${escapeHtml(column)}</th>`).join('');
+      const bodyRows = rows.map((row) => (
+        `<tr>${columns.map((_, index) => `<td>${escapeHtml(row[index] || '')}</td>`).join('')}</tr>`
+      )).join('\n');
+
+      return this.shell(node, [], `<table><thead><tr>${headers}</tr></thead><tbody>${bodyRows}</tbody></table>`);
+    },
+
+    navbar(node) {
+      const links = (Array.isArray(node.props.links) ? node.props.links : []).map((link) => (
+        `<a href="#">${escapeHtml(link)}</a>`
+      )).join('');
+
+      return this.shell(node, [], `<strong>${escapeHtml(node.props.brand || 'Brand')}</strong><nav>${links}</nav>`, { tag: 'header' });
     }
   }
 };
@@ -1472,6 +2146,7 @@ document.addEventListener('DOMContentLoaded', () => {
   renderer.renderCanvas();
   renderInspector();
   syncPreviewButtons();
+  exporter.renderCodePanel();
 
   const canvas = document.querySelector('#canvas');
   const palette = document.querySelector('#palette');
@@ -1481,6 +2156,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const resetButton = document.querySelector('#resetBtn');
   const clearStorageButton = document.querySelector('#clearStorageBtn');
   const previewButtons = document.querySelectorAll('.preview-size');
+  const codeTabs = document.querySelectorAll('.code-tab');
+  const copyCodeButton = document.querySelector('#copyCodeBtn');
+  const downloadHtmlButton = document.querySelector('#downloadHtmlBtn');
+  const downloadCssButton = document.querySelector('#downloadCssBtn');
+  const downloadJsButton = document.querySelector('#downloadJsBtn');
 
   if (palette) {
     palette.addEventListener('dragstart', (event) => {
@@ -1515,6 +2195,7 @@ document.addEventListener('DOMContentLoaded', () => {
       appState.selectedNodeId = selectedElement.dataset.nodeId;
       renderer.renderCanvas();
       renderInspector();
+      exporter.renderCodePanel();
     });
 
     canvas.addEventListener('dragstart', (event) => {
@@ -1598,9 +2279,20 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
+  codeTabs.forEach((button) => {
+    button.addEventListener('click', () => {
+      appState.activeCodeTab = button.dataset.codeTab;
+      exporter.renderCodePanel();
+    });
+  });
+
   deleteButton?.addEventListener('click', deleteSelectedNode);
   resetButton?.addEventListener('click', resetPage);
   clearStorageButton?.addEventListener('click', clearSavedPage);
+  copyCodeButton?.addEventListener('click', () => exporter.copyActiveCode());
+  downloadHtmlButton?.addEventListener('click', () => exporter.downloadHtml());
+  downloadCssButton?.addEventListener('click', () => exporter.downloadCss());
+  downloadJsButton?.addEventListener('click', () => exporter.downloadJs());
 
   console.log('UI Builder ready');
 });
