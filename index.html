@@ -14,9 +14,20 @@
           <h1>UI Builder</h1>
         </div>
         <div class="topbar-actions">
-          <button id="loadSampleBtn" type="button">Sample</button>
+          <button id="undoBtn" type="button">Undo</button>
+          <button id="redoBtn" type="button">Redo</button>
+          <label class="sample-picker">
+            <span>Sample</span>
+            <select id="sampleSelect" aria-label="Load sample page">
+              <option value="">Choose sample</option>
+            </select>
+          </label>
           <button id="resetBtn" type="button">Reset</button>
           <button id="clearStorageBtn" type="button">Clear Save</button>
+          <button id="exportJsonBtn" type="button">Export JSON</button>
+          <button id="importJsonBtn" type="button">Import JSON</button>
+          <button id="openExportPanelBtn" type="button">Export Code</button>
+          <input id="importJsonInput" class="visually-hidden" type="file" accept="application/json,.json">
         </div>
       </header>
 
@@ -33,7 +44,12 @@
               <button class="preview-size" type="button" data-size="tablet" aria-pressed="false">Tablet</button>
               <button class="preview-size" type="button" data-size="mobile" aria-pressed="false">Mobile</button>
             </div>
-            <button id="deleteNodeBtn" type="button">Delete</button>
+            <div class="canvas-actions" aria-label="Selected component actions">
+              <button id="deleteNodeBtn" type="button">Delete</button>
+              <button id="duplicateNodeBtn" type="button">Duplicate</button>
+              <button id="moveNodeUpBtn" type="button">Move Up</button>
+              <button id="moveNodeDownBtn" type="button">Move Down</button>
+            </div>
           </div>
           <div class="canvas-frame"><div id="canvas" class="canvas canvas-desktop" data-drop-zone="root"></div></div>
         </section>
@@ -44,22 +60,27 @@
         </aside>
       </main>
 
-      <section class="export-panel" aria-label="Code export">
-        <div class="export-header">
-          <div class="code-tabs" role="tablist" aria-label="Code tabs">
-            <button class="code-tab is-active" role="tab" type="button" data-code-tab="html" aria-selected="true">HTML</button>
-            <button class="code-tab" role="tab" type="button" data-code-tab="css" aria-selected="false">CSS</button>
-            <button class="code-tab" role="tab" type="button" data-code-tab="js" aria-selected="false">JS</button>
+      <section id="exportPanel" class="export-panel" aria-label="Code export" aria-modal="true" role="dialog" hidden>
+        <div class="export-dialog">
+          <div class="export-header">
+            <div class="code-tabs" role="tablist" aria-label="Code tabs">
+              <button class="code-tab is-active" role="tab" type="button" data-code-tab="html" aria-selected="true">HTML</button>
+              <button class="code-tab" role="tab" type="button" data-code-tab="css" aria-selected="false">CSS</button>
+              <button class="code-tab" role="tab" type="button" data-code-tab="js" aria-selected="false">JS</button>
+            </div>
+            <div class="export-actions">
+              <button id="copyCodeBtn" type="button">Copy</button>
+              <button id="previewExportBtn" type="button">Preview</button>
+              <button id="downloadHtmlBtn" type="button">Download HTML</button>
+              <button id="downloadCssBtn" type="button">Download CSS</button>
+              <button id="downloadJsBtn" type="button">Download JS</button>
+              <button id="downloadSingleHtmlBtn" type="button">Download Single HTML</button>
+              <button id="downloadZipBtn" type="button">Download All ZIP</button>
+              <button id="closeExportPanelBtn" type="button">Close</button>
+            </div>
           </div>
-          <div class="export-actions">
-            <button id="copyCodeBtn" type="button">Copy</button>
-            <button id="downloadHtmlBtn" type="button">Download HTML</button>
-            <button id="downloadCssBtn" type="button">Download CSS</button>
-            <button id="downloadJsBtn" type="button">Download JS</button>
-            <button id="downloadZipBtn" type="button">Download All ZIP</button>
-          </div>
+          <pre class="code-output"><code id="codeOutput"></code></pre>
         </div>
-        <pre class="code-output"><code id="codeOutput"></code></pre>
       </section>
     </div>
 

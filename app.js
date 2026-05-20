@@ -11,6 +11,11 @@ const appState = {
   selectedNodeId: null,
   draggedComponentType: null,
   draggedNodeId: null,
+  paletteSearch: '',
+  paletteOpenGroups: {},
+  history: [],
+  future: [],
+  lastModelSnapshot: null,
   previewMode: 'desktop',
   activeCodeTab: 'html'
 };
@@ -22,7 +27,7 @@ const PREVIEW_MODES = ['desktop', 'tablet', 'mobile'];
 const componentRegistry = {
   section: { category: 'Layout', label: 'Section', defaultProps: { className: '', text: '' }, defaultStyles: { padding: '32px', backgroundColor: '#ffffff' }, allowedChildren: ['container', 'heading', 'paragraph', 'button', 'card', 'cardList', 'formGroup', 'tabs', 'accordion', 'table', 'navbar', 'columns', 'sidebarLayout', 'spacer', 'modal'] },
   container: { category: 'Layout', label: 'Container', defaultProps: { className: '' }, defaultStyles: { maxWidth: '960px', padding: '24px', backgroundColor: '#ffffff' }, allowedChildren: ['heading', 'paragraph', 'button', 'image', 'card', 'cardList', 'formGroup', 'tabs', 'accordion', 'table', 'navbar', 'columns', 'sidebarLayout', 'spacer', 'modal'] },
-  columns: { category: 'Layout', label: 'Columns', defaultProps: { className: '', columns: 2 }, defaultStyles: { gap: '16px', padding: '16px' }, allowedChildren: ['heading', 'paragraph', 'button', 'image', 'card', 'formGroup', 'spacer'] },
+  columns: { category: 'Layout', label: 'Columns', defaultProps: { className: '', columns: 2, ratios: '' }, defaultStyles: { gap: '16px', padding: '16px' }, allowedChildren: ['container', 'heading', 'paragraph', 'button', 'image', 'card', 'formGroup', 'spacer'] },
   sidebarLayout: { category: 'Layout', label: 'Sidebar Layout', defaultProps: { className: '' }, defaultStyles: { gap: '20px', padding: '16px' }, allowedChildren: ['heading', 'paragraph', 'button', 'image', 'card', 'formGroup', 'spacer'] },
   spacer: { category: 'Layout', label: 'Spacer', defaultProps: { className: '' }, defaultStyles: { height: '32px' }, allowedChildren: [] },
   heading: { category: 'Content', label: 'Heading', defaultProps: { text: 'Heading', level: 'h2', className: '' }, defaultStyles: { color: '#101828', margin: '0 0 12px' }, allowedChildren: [] },
@@ -36,8 +41,8 @@ const componentRegistry = {
   checkbox: { category: 'Forms', label: 'Checkbox', defaultProps: { label: 'I agree', className: '' }, defaultStyles: { margin: '0 0 12px' }, allowedChildren: [] },
   select: { category: 'Forms', label: 'Select', defaultProps: { label: 'Option', options: ['First', 'Second', 'Third'], className: '' }, defaultStyles: { margin: '0 0 12px' }, allowedChildren: [] },
   formGroup: { category: 'Forms', label: 'Form Group', defaultProps: { title: 'Contact form', className: '' }, defaultStyles: { padding: '20px', backgroundColor: '#f8fafc', borderRadius: '8px' }, allowedChildren: ['input', 'textarea', 'checkbox', 'select', 'button'] },
-  tabs: { category: 'Interaction', label: 'Tabs', defaultProps: { className: '', tabs: [{ label: 'Overview', content: 'Overview content' }, { label: 'Details', content: 'Details content' }] }, defaultStyles: { padding: '16px', border: '1px solid #d0d5dd', borderRadius: '8px' }, allowedChildren: [] },
-  accordion: { category: 'Interaction', label: 'Accordion', defaultProps: { className: '', items: [{ title: 'First item', content: 'Accordion content' }, { title: 'Second item', content: 'More content' }] }, defaultStyles: { border: '1px solid #d0d5dd', borderRadius: '8px' }, allowedChildren: [] },
+  tabs: { category: 'Interaction', label: 'Tabs', defaultProps: { className: '', styleVariant: 'soft', tabs: [{ label: 'Overview', content: 'Overview content' }, { label: 'Details', content: 'Details content' }] }, defaultStyles: { padding: '16px', border: '1px solid #d0d5dd', borderRadius: '8px' }, allowedChildren: [] },
+  accordion: { category: 'Interaction', label: 'Accordion', defaultProps: { className: '', styleVariant: 'soft', items: [{ title: 'First item', content: 'Accordion content' }, { title: 'Second item', content: 'More content' }] }, defaultStyles: { border: '1px solid #d0d5dd', borderRadius: '8px' }, allowedChildren: [] },
   modal: { category: 'Interaction', label: 'Modal', defaultProps: { buttonText: 'Open modal', title: 'Modal title', content: 'Modal content', className: '' }, defaultStyles: { margin: '12px 0' }, allowedChildren: [] },
   table: { category: 'Data', label: 'Table', defaultProps: { className: '', columns: ['Name', 'Status'], rows: [['Project', 'Active'], ['Export', 'Ready']] }, defaultStyles: { width: '100%' }, allowedChildren: [] },
   navbar: { category: 'Data', label: 'Navbar', defaultProps: { brand: 'Brand', links: ['Home', 'Work', 'Contact'], className: '' }, defaultStyles: { padding: '16px', backgroundColor: '#101828', color: '#ffffff' }, allowedChildren: [] }
@@ -278,6 +283,18 @@ function insertNode(parentNode, node, index = null) {
   parentNode.children.push(node);
 }
 
+function cloneNodeWithFreshIds(node) {
+  const clone = deepClone(node);
+
+  function refreshIds(currentNode) {
+    currentNode.id = generateId(currentNode.type || 'node');
+    (currentNode.children || []).forEach(refreshIds);
+  }
+
+  refreshIds(clone);
+  return clone;
+}
+
 function findClosestAcceptingParent(startElement, childType, options = {}) {
   const canvas = document.querySelector('#canvas');
   let currentElement = startElement?.closest?.('[data-node-id]');
@@ -308,6 +325,7 @@ function refreshApp() {
   renderer.renderCanvas();
   renderInspector();
   exporter.renderCodePanel();
+  syncHistoryButtons();
 }
 
 function savePageIfPresent() {
@@ -316,9 +334,75 @@ function savePageIfPresent() {
   }
 }
 
-function refreshAfterModelEdit() {
+function snapshotCurrentModel() {
+  return deepClone(appState.pageModel);
+}
+
+function restoreModelSnapshot(snapshot) {
+  appState.pageModel = deepClone(snapshot);
+
+  if (appState.selectedNodeId && !findNode(appState.selectedNodeId)) {
+    appState.selectedNodeId = null;
+  }
+}
+
+function rememberHistory() {
+  appState.history.push(deepClone(appState.lastModelSnapshot || appState.pageModel));
+
+  if (appState.history.length > 60) {
+    appState.history.shift();
+  }
+
+  appState.future = [];
+}
+
+function refreshAfterModelEdit(options = {}) {
+  if (!options.skipHistory) {
+    rememberHistory();
+  }
+
   refreshApp();
   savePageIfPresent();
+  appState.lastModelSnapshot = snapshotCurrentModel();
+}
+
+function undoChange() {
+  if (!appState.history.length) {
+    notifications.show('Nothing to undo');
+    return;
+  }
+
+  appState.future.push(snapshotCurrentModel());
+  restoreModelSnapshot(appState.history.pop());
+  refreshAfterModelEdit({ skipHistory: true });
+  appState.lastModelSnapshot = snapshotCurrentModel();
+  notifications.show('Undone');
+}
+
+function redoChange() {
+  if (!appState.future.length) {
+    notifications.show('Nothing to redo');
+    return;
+  }
+
+  appState.history.push(snapshotCurrentModel());
+  restoreModelSnapshot(appState.future.pop());
+  refreshAfterModelEdit({ skipHistory: true });
+  appState.lastModelSnapshot = snapshotCurrentModel();
+  notifications.show('Redone');
+}
+
+function syncHistoryButtons() {
+  const undoButton = document.querySelector('#undoBtn');
+  const redoButton = document.querySelector('#redoBtn');
+
+  if (undoButton) {
+    undoButton.disabled = !appState.history.length;
+  }
+
+  if (redoButton) {
+    redoButton.disabled = !appState.future.length;
+  }
 }
 
 function scrollSelectedNodeIntoView() {
@@ -374,6 +458,23 @@ function addComponentFromPalette(componentType) {
 
   const newNode = createNode(componentType);
   insertNode(parentNode, newNode, insertIndex);
+  appState.selectedNodeId = newNode.id;
+  refreshAfterModelEdit();
+  scrollSelectedNodeIntoView();
+  notifications.show(`Added ${registryEntry.label}`);
+}
+
+function addComponentToParent(parentNodeId, componentType) {
+  const parentNode = findNode(parentNodeId);
+  const registryEntry = componentRegistry[componentType];
+
+  if (!parentNode || !registryEntry || !nodeCanAccept(parentNode, componentType)) {
+    notifications.show('Invalid quick add target');
+    return;
+  }
+
+  const newNode = createNode(componentType);
+  insertNode(parentNode, newNode);
   appState.selectedNodeId = newNode.id;
   refreshAfterModelEdit();
   scrollSelectedNodeIntoView();
@@ -472,6 +573,20 @@ function stylesToString(styles = {}) {
     .join('; ');
 }
 
+function nodeStylesForPreview(node) {
+  const styles = { ...(node.styles || {}) };
+
+  if (appState.previewMode === 'tablet') {
+    Object.assign(styles, node.tabletStyles || {});
+  }
+
+  if (appState.previewMode === 'mobile') {
+    Object.assign(styles, node.tabletStyles || {}, node.mobileStyles || {});
+  }
+
+  return styles;
+}
+
 function toKebabCase(value) {
   return String(value || '')
     .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
@@ -490,14 +605,18 @@ function normalizeClassName(value) {
 }
 
 function nodeShell(node, classNames, content, options = {}) {
+  const variantClass = ['tabs', 'accordion'].includes(node.type)
+    ? `builder-variant-${toKebabCase(node.props?.styleVariant || 'soft')}`
+    : '';
   const classes = [
     'builder-node',
     `builder-${node.type}`,
+    variantClass,
     ...classNames.filter(Boolean),
     normalizeClassName(node.props && node.props.className),
     appState.selectedNodeId === node.id ? 'is-selected' : ''
   ].filter(Boolean);
-  const style = stylesToString(node.styles);
+  const style = stylesToString(nodeStylesForPreview(node));
   const attributes = [
     `class="${classes.join(' ')}"`,
     `data-node-id="${escapeHtml(node.id)}"`,
@@ -506,7 +625,28 @@ function nodeShell(node, classNames, content, options = {}) {
     style ? `style="${escapeHtml(style)}"` : ''
   ].filter(Boolean);
 
-  return `<${options.tag || 'div'} ${attributes.join(' ')}>${content}</${options.tag || 'div'}>`;
+  const quickAdd = options.dropZone && appState.selectedNodeId === node.id ? renderQuickAddMenu(node) : '';
+
+  return `<${options.tag || 'div'} ${attributes.join(' ')}>${quickAdd}${content}</${options.tag || 'div'}>`;
+}
+
+function columnTemplateFromProps(node) {
+  const ratioText = String(node.props?.ratios || '').trim();
+
+  if (ratioText) {
+    return ratioText;
+  }
+
+  const count = Math.max(1, Math.min(12, Number(node.props?.columns) || 2));
+  return `repeat(${count}, minmax(0, 1fr))`;
+}
+
+function applyColumnTemplate(node) {
+  if (!node || node.type !== 'columns') {
+    return;
+  }
+
+  node.styles.gridTemplateColumns = columnTemplateFromProps(node);
 }
 
 function editableText(content, attributes = {}) {
@@ -523,6 +663,26 @@ function renderChildren(node) {
 
 function renderEmptyDropHint(node) {
   return `<div class="builder-empty-drop">Drop components in ${escapeHtml(componentRegistry[node.type]?.label || node.type)}</div>`;
+}
+
+function renderQuickAddMenu(node) {
+  const allowedChildren = componentRegistry[node.type]?.allowedChildren || [];
+
+  if (!allowedChildren.length) {
+    return '';
+  }
+
+  const options = allowedChildren.map((type) => {
+    const label = componentRegistry[type]?.label || type;
+    return `<button type="button" data-quick-add-type="${escapeHtml(type)}">${escapeHtml(label)}</button>`;
+  }).join('');
+
+  return `
+    <div class="builder-quick-add">
+      <button class="builder-quick-add-toggle" type="button" data-quick-add-toggle="true">+ Add</button>
+      <div class="builder-quick-add-menu" role="menu">${options}</div>
+    </div>
+  `;
 }
 
 const renderer = {
@@ -568,6 +728,7 @@ const renderer = {
     },
 
     columns(node) {
+      applyColumnTemplate(node);
       const count = Math.max(1, Number(node.props.columns) || 2);
       const children = renderChildren(node) || Array.from({ length: count }, (_, index) => (
         `<div class="builder-column-placeholder">Column ${index + 1}</div>`
@@ -743,10 +904,45 @@ const exporter = {
     ].join('\n');
   },
 
+  generateSingleFileHtml() {
+    const content = this.renderChildren(appState.pageModel);
+
+    return [
+      '<!doctype html>',
+      '<html lang="en">',
+      '  <head>',
+      '    <meta charset="utf-8">',
+      '    <meta name="viewport" content="width=device-width, initial-scale=1">',
+      '    <title>Exported Page</title>',
+      '    <style>',
+      this.indent(this.generateCss(), 6),
+      '    </style>',
+      '  </head>',
+      '  <body>',
+      '    <main class="ui-page">',
+      content ? this.indent(content, 6) : '      ',
+      '    </main>',
+      '    <script>',
+      this.indent(this.generateJs(), 6),
+      '    </script>',
+      '  </body>',
+      '</html>'
+    ].join('\n');
+  },
+
   generateCss() {
-    const nodeRules = this.collectNodes(appState.pageModel)
-      .filter((node) => node.id !== 'root' && stylesToString(node.styles))
+    const nodes = this.collectNodes(appState.pageModel).filter((node) => node.id !== 'root');
+    const nodeRules = nodes
+      .filter((node) => stylesToString(node.styles))
       .map((node) => this.rule(`.${this.nodeClass(node)}`, node.styles))
+      .join('\n\n');
+    const tabletRules = nodes
+      .filter((node) => stylesToString(node.tabletStyles))
+      .map((node) => this.rule(`.${this.nodeClass(node)}`, node.tabletStyles))
+      .join('\n\n');
+    const mobileRules = nodes
+      .filter((node) => stylesToString(node.mobileStyles))
+      .map((node) => this.rule(`.${this.nodeClass(node)}`, node.mobileStyles))
       .join('\n\n');
 
     return [
@@ -814,6 +1010,13 @@ const exporter = {
       '.ui-columns {',
       '  display: grid;',
       '  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));',
+      '}',
+      '',
+      '.ui-columns > .ui-container {',
+      '  width: 100%;',
+      '  max-width: none !important;',
+      '  margin: 0 !important;',
+      '  justify-self: stretch;',
       '}',
       '',
       '.ui-sidebar-layout {',
@@ -914,50 +1117,183 @@ const exporter = {
       '',
       '.ui-tabs {',
       '  display: grid;',
-      '  gap: 12px;',
+      '  gap: 14px;',
+      '  padding: 4px;',
       '}',
       '',
       '.ui-tabs-list {',
-      '  display: flex;',
+      '  display: inline-flex;',
       '  flex-wrap: wrap;',
-      '  gap: 8px;',
+      '  gap: 4px;',
+      '  width: fit-content;',
+      '  max-width: 100%;',
+      '  padding: 4px;',
+      '  border: 1px solid var(--ui-border);',
+      '  border-radius: 999px;',
+      '  background: #eef4ff;',
       '}',
       '',
       '.ui-tabs-list button {',
-      '  padding: 0 12px;',
+      '  min-height: 34px;',
+      '  padding: 0 14px;',
+      '  border: 0;',
+      '  border-radius: 999px;',
+      '  background: transparent;',
+      '  color: #41526a;',
+      '  box-shadow: none;',
       '}',
       '',
-      '.ui-tabs-list button.is-active,',
-      '.ui-accordion-trigger.is-active {',
-      '  border-color: var(--ui-accent);',
-      '  background: var(--ui-accent-soft);',
+      '.ui-tabs-list button.is-active {',
+      '  background: #ffffff;',
       '  color: #1d4ed8;',
+      '  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.16);',
       '}',
       '',
-      '.ui-tab-panel,',
-      '.ui-accordion-panel {',
-      '  padding: 16px;',
+      '.ui-tabs.ui-variant-underline .ui-tabs-list {',
+      '  width: 100%;',
+      '  gap: 18px;',
+      '  padding: 0;',
+      '  border: 0;',
+      '  border-bottom: 1px solid var(--ui-border);',
+      '  border-radius: 0;',
+      '  background: transparent;',
+      '}',
+      '',
+      '.ui-tabs.ui-variant-underline .ui-tabs-list button {',
+      '  min-height: 38px;',
+      '  padding: 0 2px;',
+      '  border-radius: 0;',
+      '  border-bottom: 3px solid transparent;',
+      '}',
+      '',
+      '.ui-tabs.ui-variant-underline .ui-tabs-list button.is-active {',
+      '  background: transparent;',
+      '  border-bottom-color: var(--ui-accent);',
+      '  box-shadow: none;',
+      '}',
+      '',
+      '.ui-tabs.ui-variant-underline .ui-tab-panel {',
+      '  border: 0;',
+      '  border-radius: 0;',
+      '  background: transparent;',
+      '  box-shadow: none;',
+      '  padding: 14px 0 0;',
+      '}',
+      '',
+      '.ui-tabs.ui-variant-minimal .ui-tabs-list {',
+      '  padding: 0;',
+      '  border: 0;',
+      '  background: transparent;',
+      '}',
+      '',
+      '.ui-tabs.ui-variant-minimal .ui-tabs-list button {',
       '  border: 1px solid var(--ui-border);',
-      '  border-radius: 8px;',
-      '  background: var(--ui-surface);',
+      '  background: #ffffff;',
+      '}',
+      '',
+      '.ui-tabs.ui-variant-minimal .ui-tabs-list button.is-active {',
+      '  border-color: var(--ui-text);',
+      '  color: var(--ui-text);',
+      '  box-shadow: none;',
+      '}',
+      '',
+      '.ui-tabs.ui-variant-minimal .ui-tab-panel {',
+      '  border-style: dashed;',
+      '  box-shadow: none;',
+      '}',
+      '',
+      '.ui-tab-panel {',
+      '  padding: 18px;',
+      '  border: 1px solid var(--ui-border);',
+      '  border-radius: 10px;',
+      '  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);',
+      '  box-shadow: 0 10px 24px rgba(16, 24, 40, 0.08);',
       '}',
       '',
       '.ui-accordion {',
-      '  overflow: hidden;',
-      '  background: var(--ui-surface);',
+      '  display: grid;',
+      '  gap: 10px;',
       '}',
       '',
       '.ui-accordion-item + .ui-accordion-item {',
-      '  border-top: 1px solid var(--ui-border);',
+      '  border-top: 0;',
+      '}',
+      '',
+      '.ui-accordion-item {',
+      '  overflow: hidden;',
+      '  border: 1px solid var(--ui-border);',
+      '  border-radius: 10px;',
+      '  background: var(--ui-surface);',
+      '  box-shadow: 0 8px 20px rgba(16, 24, 40, 0.06);',
       '}',
       '',
       '.ui-accordion-trigger {',
       '  width: 100%;',
-      '  padding: 13px 16px;',
+      '  display: flex;',
+      '  align-items: center;',
+      '  justify-content: space-between;',
+      '  gap: 12px;',
+      '  padding: 14px 16px;',
       '  border: 0;',
       '  border-radius: 0;',
       '  text-align: left;',
       '  font-weight: 800;',
+      '}',
+      '',
+      '.ui-accordion-trigger::after {',
+      '  content: "+";',
+      '  display: grid;',
+      '  place-items: center;',
+      '  width: 24px;',
+      '  height: 24px;',
+      '  flex: 0 0 auto;',
+      '  border-radius: 999px;',
+      '  background: var(--ui-accent-soft);',
+      '  color: #1d4ed8;',
+      '}',
+      '',
+      '.ui-accordion-trigger.is-active {',
+      '  color: #1d4ed8;',
+      '}',
+      '',
+      '.ui-accordion-trigger.is-active::after {',
+      '  content: "-";',
+      '}',
+      '',
+      '.ui-accordion-panel {',
+      '  padding: 0 16px 16px;',
+      '  color: var(--ui-muted);',
+      '}',
+      '',
+      '.ui-accordion-panel p {',
+      '  margin: 0;',
+      '}',
+      '',
+      '.ui-accordion.ui-variant-underline {',
+      '  gap: 0;',
+      '}',
+      '',
+      '.ui-accordion.ui-variant-underline .ui-accordion-item {',
+      '  border-width: 0 0 1px;',
+      '  border-radius: 0;',
+      '  box-shadow: none;',
+      '}',
+      '',
+      '.ui-accordion.ui-variant-underline .ui-accordion-trigger.is-active {',
+      '  color: #1d4ed8;',
+      '}',
+      '',
+      '.ui-accordion.ui-variant-minimal {',
+      '  gap: 6px;',
+      '}',
+      '',
+      '.ui-accordion.ui-variant-minimal .ui-accordion-item {',
+      '  border: 1px dashed var(--ui-border);',
+      '  box-shadow: none;',
+      '}',
+      '',
+      '.ui-accordion.ui-variant-minimal .ui-accordion-trigger::after {',
+      '  background: transparent;',
       '}',
       '',
       '.ui-modal {',
@@ -1051,7 +1387,9 @@ const exporter = {
       '    flex-direction: column;',
       '  }',
       '}',
-      nodeRules ? `\n${nodeRules}` : ''
+      nodeRules ? `\n${nodeRules}` : '',
+      tabletRules ? `\n@media (max-width: 900px) {\n${this.indent(tabletRules, 2)}\n}` : '',
+      mobileRules ? `\n@media (max-width: 560px) {\n${this.indent(mobileRules, 2)}\n}` : ''
     ].join('\n').trimEnd();
   },
 
@@ -1197,6 +1535,10 @@ const exporter = {
     this.download('index.html', this.generateHtml(), 'text/html;charset=utf-8');
   },
 
+  downloadSingleHtml() {
+    this.download('index.html', this.generateSingleFileHtml(), 'text/html;charset=utf-8');
+  },
+
   downloadCss() {
     this.download('styles.css', this.generateCss(), 'text/css;charset=utf-8');
   },
@@ -1221,6 +1563,21 @@ const exporter = {
     link.remove();
     URL.revokeObjectURL(url);
     notifications.show('Downloaded ui-builder-export.zip');
+  },
+
+  openPreviewWindow() {
+    const blob = new Blob([this.generateSingleFileHtml()], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const previewWindow = window.open(url, '_blank', 'noopener,noreferrer');
+
+    if (!previewWindow) {
+      URL.revokeObjectURL(url);
+      notifications.show('Preview window was blocked');
+      return;
+    }
+
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    notifications.show('Preview opened');
   },
 
   createZipBlob(files) {
@@ -1346,10 +1703,14 @@ const exporter = {
   },
 
   classAttribute(node, extraClasses = []) {
+    const variantClass = ['tabs', 'accordion'].includes(node.type)
+      ? `ui-variant-${toKebabCase(node.props?.styleVariant || 'soft')}`
+      : '';
     const classes = [
       'ui-node',
       this.typeClass(node),
       this.nodeClass(node),
+      variantClass,
       ...extraClasses,
       normalizeClassName(node.props && node.props.className)
     ].filter(Boolean);
@@ -1390,6 +1751,7 @@ const exporter = {
     },
 
     columns(node) {
+      applyColumnTemplate(node);
       return this.shell(node, [], this.renderChildren(node));
     },
 
@@ -1509,7 +1871,13 @@ const exporter = {
 };
 
 function inspectorInput(label, value, attributes = {}, options = {}) {
-  const attrString = Object.entries(attributes)
+  const inputAttributes = {
+    ...attributes,
+    ...(options.min !== undefined ? { min: options.min } : {}),
+    ...(options.max !== undefined ? { max: options.max } : {}),
+    ...(options.step !== undefined ? { step: options.step } : {})
+  };
+  const attrString = Object.entries(inputAttributes)
     .map(([key, attrValue]) => `${key}="${escapeHtml(attrValue)}"`)
     .join(' ');
   const tag = options.multiline ? 'textarea' : 'input';
@@ -1544,12 +1912,69 @@ function colorInputValue(value, fallback = '#ffffff') {
   return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? value : fallback;
 }
 
+function renderResponsiveStyleControls(node) {
+  const tabletStyles = node.tabletStyles || {};
+  const mobileStyles = node.mobileStyles || {};
+  const responsiveFields = (breakpoint, styles) => [
+    inspectorInput('Padding', styles.padding || '', { 'data-responsive-breakpoint': breakpoint, 'data-responsive-style-key': 'padding' }),
+    inspectorInput('Gap', styles.gap || '', { 'data-responsive-breakpoint': breakpoint, 'data-responsive-style-key': 'gap' }),
+    inspectorSelect('Align items', styles.alignItems || '', { 'data-responsive-breakpoint': breakpoint, 'data-responsive-style-key': 'alignItems' }, [
+      { value: '', label: 'Default' },
+      { value: 'stretch', label: 'Stretch' },
+      { value: 'start', label: 'Start' },
+      { value: 'center', label: 'Center' },
+      { value: 'end', label: 'End' }
+    ]),
+    inspectorSelect('Justify content', styles.justifyContent || '', { 'data-responsive-breakpoint': breakpoint, 'data-responsive-style-key': 'justifyContent' }, [
+      { value: '', label: 'Default' },
+      { value: 'start', label: 'Start' },
+      { value: 'center', label: 'Center' },
+      { value: 'end', label: 'End' },
+      { value: 'space-between', label: 'Space between' },
+      { value: 'space-around', label: 'Space around' }
+    ])
+  ].join('');
+
+  return inspectorSection('Responsive', [
+    `<div class="inspector-repeat-group"><h5>Tablet</h5>${responsiveFields('tablet', tabletStyles)}</div>`,
+    `<div class="inspector-repeat-group"><h5>Mobile</h5>${responsiveFields('mobile', mobileStyles)}</div>`
+  ].join(''));
+}
+
+function renderPaddingPresetControls(node) {
+  if (!['section', 'container'].includes(node.type)) {
+    return '';
+  }
+
+  const presets = [
+    { label: 'None', value: '0' },
+    { label: 'Compact', value: '16px' },
+    { label: 'Comfort', value: '32px' },
+    { label: 'Spacious', value: '56px' }
+  ];
+  const buttons = presets.map((preset) => (
+    `<button type="button" data-padding-preset="${escapeHtml(preset.value)}">${escapeHtml(preset.label)}</button>`
+  )).join('');
+
+  return inspectorSection('Padding Presets', `<div class="inspector-preset-row">${buttons}</div>`);
+}
+
 function renderCommonInspectorControls(node) {
   return inspectorSection('Common', [
     inspectorInput('Class name', node.props.className || '', { 'data-prop-key': 'className' }),
+    inspectorSelect('Layout mode', node.styles.display || '', { 'data-style-key': 'display' }, [
+      { value: '', label: 'Default' },
+      { value: 'block', label: 'Block' },
+      { value: 'grid', label: 'Grid' },
+      { value: 'flex', label: 'Flex' }
+    ]),
     inspectorInput('Margin', node.styles.margin || '', { 'data-style-key': 'margin' }),
     inspectorInput('Padding', node.styles.padding || '', { 'data-style-key': 'padding' }),
     inspectorInput('Width', node.styles.width || '', { 'data-style-key': 'width' }),
+    inspectorInput('Height', node.styles.height || '', { 'data-style-key': 'height' }),
+    inspectorInput('Min height', node.styles.minHeight || '', { 'data-style-key': 'minHeight' }),
+    inspectorInput('Max height', node.styles.maxHeight || '', { 'data-style-key': 'maxHeight' }),
+    inspectorInput('Gap', node.styles.gap || '', { 'data-style-key': 'gap' }),
     inspectorInput('Background', colorInputValue(node.styles.backgroundColor), { 'data-style-key': 'backgroundColor' }, { type: 'color' }),
     inspectorInput('Text color', colorInputValue(node.styles.color, '#101828'), { 'data-style-key': 'color' }, { type: 'color' }),
     inspectorInput('Border', node.styles.border || '', { 'data-style-key': 'border' }),
@@ -1560,6 +1985,21 @@ function renderCommonInspectorControls(node) {
       { value: 'center', label: 'Center' },
       { value: 'right', label: 'Right' },
       { value: 'justify', label: 'Justify' }
+    ]),
+    inspectorSelect('Align items', node.styles.alignItems || '', { 'data-style-key': 'alignItems' }, [
+      { value: '', label: 'Default' },
+      { value: 'stretch', label: 'Stretch' },
+      { value: 'start', label: 'Start' },
+      { value: 'center', label: 'Center' },
+      { value: 'end', label: 'End' }
+    ]),
+    inspectorSelect('Justify content', node.styles.justifyContent || '', { 'data-style-key': 'justifyContent' }, [
+      { value: '', label: 'Default' },
+      { value: 'start', label: 'Start' },
+      { value: 'center', label: 'Center' },
+      { value: 'end', label: 'End' },
+      { value: 'space-between', label: 'Space between' },
+      { value: 'space-around', label: 'Space around' }
     ])
   ].join(''));
 }
@@ -1665,13 +2105,28 @@ function renderComponentInspectorControls(node) {
         renderStringArrayControls('Option', 'options', node.props.options);
     case 'formGroup':
       return inspectorSection('Form Group', inspectorInput('Title', node.props.title || '', { 'data-prop-key': 'title' }));
+    case 'columns':
+      return inspectorSection('Columns', [
+        inspectorInput('Column count', node.props.columns || 2, { 'data-prop-key': 'columns' }, { type: 'number', min: '1', max: '12' }),
+        inspectorInput('Ratios', node.props.ratios || '', { 'data-prop-key': 'ratios' })
+      ].join(''));
     case 'tabs':
-      return renderObjectArrayControls('Tab', 'tabs', node.props.tabs, [
+      return inspectorSection('Tabs Style', inspectorSelect('Preset', node.props.styleVariant || 'soft', { 'data-prop-key': 'styleVariant' }, [
+        { value: 'soft', label: 'Soft pills' },
+        { value: 'underline', label: 'Underline' },
+        { value: 'minimal', label: 'Minimal' }
+      ])) +
+      renderObjectArrayControls('Tab', 'tabs', node.props.tabs, [
         { key: 'label', label: 'Label' },
         { key: 'content', label: 'Content', multiline: true }
       ]);
     case 'accordion':
-      return renderObjectArrayControls('Accordion Item', 'items', node.props.items, [
+      return inspectorSection('Accordion Style', inspectorSelect('Preset', node.props.styleVariant || 'soft', { 'data-prop-key': 'styleVariant' }, [
+        { value: 'soft', label: 'Soft cards' },
+        { value: 'underline', label: 'Dividers' },
+        { value: 'minimal', label: 'Minimal' }
+      ])) +
+      renderObjectArrayControls('Accordion Item', 'items', node.props.items, [
         { key: 'title', label: 'Title' },
         { key: 'content', label: 'Content', multiline: true }
       ]);
@@ -1721,6 +2176,7 @@ function renderInspector() {
   inspector.innerHTML = `
     <div class="inspector-summary">
       <p class="inspector-kicker">Selected</p>
+      ${renderSelectedBreadcrumb(selectedNode)}
       <h3>${escapeHtml(registryEntry?.label || selectedNode.type)}</h3>
       <dl>
         <dt>ID</dt>
@@ -1732,8 +2188,29 @@ function renderInspector() {
       </dl>
     </div>
     ${renderCommonInspectorControls(selectedNode)}
+    ${renderPaddingPresetControls(selectedNode)}
+    ${renderResponsiveStyleControls(selectedNode)}
     ${renderComponentInspectorControls(selectedNode)}
   `;
+}
+
+function renderSelectedBreadcrumb(node) {
+  const trail = [];
+  let currentNode = node;
+
+  while (currentNode) {
+    const label = currentNode.id === 'root'
+      ? 'Page'
+      : componentRegistry[currentNode.type]?.label || currentNode.type;
+    trail.unshift(label);
+    currentNode = findNodeParent(currentNode.id);
+  }
+
+  if (trail[0] !== 'Page') {
+    trail.unshift('Page');
+  }
+
+  return `<nav class="inspector-breadcrumb" aria-label="Selected element path">${trail.map((label) => `<span>${escapeHtml(label)}</span>`).join('')}</nav>`;
 }
 
 function selectedEditableNode() {
@@ -1768,12 +2245,32 @@ function updateInspectorValue(target) {
   }
 
   if (target.dataset.propKey) {
-    node.props[target.dataset.propKey] = target.value;
+    const propKey = target.dataset.propKey;
+    node.props[propKey] = propKey === 'columns'
+      ? Math.max(1, Math.min(12, Number(target.value) || 1))
+      : target.value;
+
+    if (node.type === 'columns' && (propKey === 'columns' || propKey === 'ratios')) {
+      applyColumnTemplate(node);
+    }
+
     return true;
   }
 
   if (target.dataset.styleKey) {
     node.styles[target.dataset.styleKey] = target.value;
+    return true;
+  }
+
+  if (target.dataset.responsiveStyleKey && target.dataset.responsiveBreakpoint) {
+    const styleKey = target.dataset.responsiveStyleKey;
+    const breakpointKey = target.dataset.responsiveBreakpoint === 'mobile' ? 'mobileStyles' : 'tabletStyles';
+
+    if (!isPlainObject(node[breakpointKey])) {
+      node[breakpointKey] = {};
+    }
+
+    node[breakpointKey][styleKey] = target.value;
     return true;
   }
 
@@ -1816,9 +2313,20 @@ function updateInspectorValue(target) {
 
 function handleInspectorClick(event) {
   const actionButton = event.target.closest('[data-inspector-action]');
+  const paddingPresetButton = event.target.closest('[data-padding-preset]');
   const node = selectedEditableNode();
 
-  if (!actionButton || !node) {
+  if (!node) {
+    return;
+  }
+
+  if (paddingPresetButton) {
+    node.styles.padding = paddingPresetButton.dataset.paddingPreset;
+    refreshAfterModelEdit();
+    return;
+  }
+
+  if (!actionButton) {
     return;
   }
 
@@ -2057,6 +2565,288 @@ function samplePageModel() {
   };
 }
 
+function landingSamplePageModel() {
+  const hero = createNode('container', {
+    props: { className: 'landing-hero' },
+    styles: { maxWidth: '1080px', padding: '56px 32px', backgroundColor: '#ffffff' },
+    children: [
+      createNode('navbar', { props: { brand: 'Atlas CRM', links: ['Features', 'Pricing', 'Demo'] } }),
+      createNode('heading', { props: { text: 'A quieter CRM for focused revenue teams', level: 'h1' }, styles: { margin: '32px 0 12px', color: '#101828' } }),
+      createNode('paragraph', { props: { text: 'Track accounts, conversations, and next steps without turning your pipeline into a maze.' }, styles: { color: '#475467', margin: '0 0 20px' } }),
+      createNode('button', { props: { text: 'Book a demo', href: '#' } })
+    ]
+  });
+  const featureColumns = createNode('columns', {
+    props: { columns: 3, ratios: '1fr 1fr 1fr' },
+    children: [
+      createNode('card', { props: { title: 'Account view', text: 'See health, owners, notes, and activity in one place.' } }),
+      createNode('card', { props: { title: 'Next actions', text: 'Keep every deal moving with clean follow-up prompts.' } }),
+      createNode('card', { props: { title: 'Simple export', text: 'Share pipeline snapshots as clean HTML reports.' } })
+    ]
+  });
+  const section = createNode('section', {
+    styles: { padding: '40px', backgroundColor: '#f6f8fb' },
+    children: [hero, createNode('container', { styles: { maxWidth: '1080px', padding: '24px 32px', backgroundColor: '#ffffff' }, children: [featureColumns] })]
+  });
+
+  return { id: 'root', type: 'page', props: {}, styles: {}, children: [section] };
+}
+
+function dashboardSamplePageModel() {
+  const stats = createNode('columns', {
+    props: { columns: 3, ratios: '1fr 1fr 1fr' },
+    children: [
+      createNode('card', { props: { title: 'Revenue', text: '$128.4k this month' } }),
+      createNode('card', { props: { title: 'Conversion', text: '18.7% from qualified leads' } }),
+      createNode('card', { props: { title: 'Open tasks', text: '24 follow-ups due today' } })
+    ]
+  });
+  const table = createNode('table', {
+    props: {
+      columns: ['Account', 'Stage', 'Owner'],
+      rows: [['Nexus Labs', 'Proposal', 'Mina'], ['Bluebird Co', 'Discovery', 'Jun'], ['Orbit Systems', 'Review', 'Alex']]
+    }
+  });
+  const tabs = createNode('tabs', {
+    props: {
+      styleVariant: 'underline',
+      tabs: [
+        { label: 'Pipeline', content: 'Prioritize deals with recent activity and high confidence.' },
+        { label: 'Risks', content: 'Flag stale accounts and missing next steps before the week closes.' }
+      ]
+    }
+  });
+  const section = createNode('section', {
+    styles: { padding: '32px', backgroundColor: '#eef2f6' },
+    children: [
+      createNode('container', {
+        styles: { maxWidth: '1160px', padding: '28px', backgroundColor: '#ffffff' },
+        children: [
+          createNode('navbar', { props: { brand: 'Ops Dashboard', links: ['Today', 'Reports', 'Settings'] } }),
+          createNode('heading', { props: { text: 'Weekly revenue overview', level: 'h1' } }),
+          stats,
+          tabs,
+          table
+        ]
+      })
+    ]
+  });
+
+  return { id: 'root', type: 'page', props: {}, styles: {}, children: [section] };
+}
+
+function inquirySamplePageModel() {
+  const formGroup = createNode('formGroup', {
+    props: { title: 'Tell us about your project' },
+    children: [
+      createNode('input', { props: { label: 'Company', placeholder: 'Acme Studio' } }),
+      createNode('input', { props: { label: 'Email', placeholder: 'hello@example.com' } }),
+      createNode('select', { props: { label: 'Project type', options: ['Website', 'Dashboard', 'Internal tool'] } }),
+      createNode('textarea', { props: { label: 'Brief', placeholder: 'What are you trying to build?' } }),
+      createNode('button', { props: { text: 'Send inquiry', href: '#' } })
+    ]
+  });
+  const columns = createNode('columns', {
+    props: { columns: 2, ratios: '1fr 1.2fr' },
+    children: [
+      createNode('container', {
+        styles: { padding: '28px', backgroundColor: '#ffffff' },
+        children: [
+          createNode('heading', { props: { text: 'Start with a clear brief', level: 'h1' } }),
+          createNode('paragraph', { props: { text: 'Use this sample as a clean contact or lead capture page.' } }),
+          createNode('accordion', {
+            props: {
+              styleVariant: 'minimal',
+              items: [
+                { title: 'Response time', content: 'We usually reply within one business day.' },
+                { title: 'What to include', content: 'Goals, timeline, examples, and constraints are enough to begin.' }
+              ]
+            }
+          })
+        ]
+      }),
+      formGroup
+    ]
+  });
+  const section = createNode('section', {
+    styles: { padding: '44px', backgroundColor: '#f8fafc' },
+    children: [createNode('container', { styles: { maxWidth: '1100px', padding: '24px', backgroundColor: '#ffffff' }, children: [columns] })]
+  });
+
+  return { id: 'root', type: 'page', props: {}, styles: {}, children: [section] };
+}
+
+function faqSamplePageModel() {
+  const section = createNode('section', {
+    styles: { padding: '44px', backgroundColor: '#ffffff' },
+    children: [
+      createNode('container', {
+        styles: { maxWidth: '880px', padding: '32px', backgroundColor: '#ffffff' },
+        children: [
+          createNode('heading', { props: { text: 'Product FAQ', level: 'h1' } }),
+          createNode('paragraph', { props: { text: 'A documentation-style page with tabs for topics and an accordion for quick answers.' } }),
+          createNode('tabs', {
+            props: {
+              styleVariant: 'minimal',
+              tabs: [
+                { label: 'Setup', content: 'Start with a sample, then replace sections with your own content.' },
+                { label: 'Export', content: 'Download HTML, CSS, JS, or the whole project as a ZIP.' },
+                { label: 'Editing', content: 'Use the inspector for structure, layout, and responsive style controls.' }
+              ]
+            }
+          }),
+          createNode('accordion', {
+            props: {
+              styleVariant: 'underline',
+              items: [
+                { title: 'Can I save my work?', content: 'The builder autosaves to localStorage and can export/import JSON.' },
+                { title: 'Can I build columns?', content: 'Use the Columns component and set ratios like 1fr 1fr or 1fr 2fr.' },
+                { title: 'Is this framework-based?', content: 'No. The builder and exports are pure HTML, CSS, and JavaScript.' }
+              ]
+            }
+          })
+        ]
+      })
+    ]
+  });
+
+  return { id: 'root', type: 'page', props: {}, styles: {}, children: [section] };
+}
+
+function portfolioSamplePageModel() {
+  const workGrid = createNode('columns', {
+    props: { columns: 3, ratios: '1fr 1fr 1fr' },
+    children: [
+      createNode('card', { props: { title: 'Brand System', text: 'Identity, components, and launch assets.' } }),
+      createNode('card', { props: { title: 'Editorial Site', text: 'A calm publishing experience for long-form stories.' } }),
+      createNode('card', { props: { title: 'Product UI', text: 'Operational dashboard for a small product team.' } })
+    ]
+  });
+  const section = createNode('section', {
+    styles: { padding: '44px', backgroundColor: '#f8fafc' },
+    children: [
+      createNode('container', {
+        styles: { maxWidth: '1080px', padding: '32px', backgroundColor: '#ffffff' },
+        children: [
+          createNode('heading', { props: { text: 'Mira Cho Portfolio', level: 'h1' } }),
+          createNode('paragraph', { props: { text: 'Selected digital design work across product, editorial, and brand systems.' } }),
+          createNode('image', { props: { alt: 'Portfolio workspace' }, styles: { width: '100%', borderRadius: '10px', margin: '12px 0 20px' } }),
+          workGrid,
+          createNode('button', { props: { text: 'Start a project', href: '#' } })
+        ]
+      })
+    ]
+  });
+
+  return { id: 'root', type: 'page', props: {}, styles: {}, children: [section] };
+}
+
+function eventSamplePageModel() {
+  const schedule = createNode('table', {
+    props: {
+      columns: ['Time', 'Session', 'Room'],
+      rows: [['09:30', 'Opening keynote', 'Main Hall'], ['11:00', 'Design systems clinic', 'Studio A'], ['14:00', 'Builder workflows', 'Studio B']]
+    }
+  });
+  const section = createNode('section', {
+    styles: { padding: '40px', backgroundColor: '#eef4ff' },
+    children: [
+      createNode('container', {
+        styles: { maxWidth: '1040px', padding: '36px', backgroundColor: '#ffffff' },
+        children: [
+          createNode('navbar', { props: { brand: 'BuilderConf', links: ['Schedule', 'Speakers', 'Register'] } }),
+          createNode('heading', { props: { text: 'A one-day workshop for visual web builders', level: 'h1' } }),
+          createNode('paragraph', { props: { text: 'Hands-on talks, practical critique, and production-ready export patterns.' } }),
+          createNode('button', { props: { text: 'Reserve seat', href: '#' } }),
+          createNode('tabs', {
+            props: {
+              styleVariant: 'soft',
+              tabs: [
+                { label: 'Venue', content: 'Hosted at the Riverside Design Center with breakout studios.' },
+                { label: 'Audience', content: 'For designers, frontend engineers, and product builders.' }
+              ]
+            }
+          }),
+          schedule
+        ]
+      })
+    ]
+  });
+
+  return { id: 'root', type: 'page', props: {}, styles: {}, children: [section] };
+}
+
+function pricingSamplePageModel() {
+  const plans = createNode('columns', {
+    props: { columns: 3, ratios: '1fr 1fr 1fr' },
+    children: [
+      createNode('card', { props: { title: 'Starter', text: '$19/mo - Build simple pages and export code.' } }),
+      createNode('card', { props: { title: 'Team', text: '$49/mo - Shared models, reusable blocks, and review exports.' } }),
+      createNode('card', { props: { title: 'Studio', text: '$129/mo - Multi-page projects and advanced themes.' } })
+    ]
+  });
+  const section = createNode('section', {
+    styles: { padding: '44px', backgroundColor: '#ffffff' },
+    children: [
+      createNode('container', {
+        styles: { maxWidth: '1080px', padding: '32px', backgroundColor: '#ffffff' },
+        children: [
+          createNode('heading', { props: { text: 'Pricing that scales with your builder workflow', level: 'h1' } }),
+          createNode('paragraph', { props: { text: 'Start small, then add collaboration and export controls as your team grows.' } }),
+          plans,
+          createNode('accordion', {
+            props: {
+              styleVariant: 'soft',
+              items: [
+                { title: 'Can I cancel anytime?', content: 'Yes. Plans are month-to-month.' },
+                { title: 'Do exports require hosting?', content: 'No. Exported files are static HTML, CSS, and JavaScript.' }
+              ]
+            }
+          })
+        ]
+      })
+    ]
+  });
+
+  return { id: 'root', type: 'page', props: {}, styles: {}, children: [section] };
+}
+
+const sampleLibrary = {
+  showcase: { label: 'Showcase', create: samplePageModel },
+  landing: { label: 'SaaS Landing', create: landingSamplePageModel },
+  dashboard: { label: 'Dashboard', create: dashboardSamplePageModel },
+  inquiry: { label: 'Inquiry Form', create: inquirySamplePageModel },
+  faq: { label: 'FAQ Page', create: faqSamplePageModel },
+  portfolio: { label: 'Portfolio', create: portfolioSamplePageModel },
+  event: { label: 'Event Page', create: eventSamplePageModel },
+  pricing: { label: 'Pricing Page', create: pricingSamplePageModel }
+};
+
+function renderSampleOptions() {
+  const sampleSelect = document.querySelector('#sampleSelect');
+
+  if (!sampleSelect) {
+    return;
+  }
+
+  sampleSelect.innerHTML = '<option value="">Choose sample</option>' + Object.entries(sampleLibrary).map(([key, sample]) => (
+    `<option value="${escapeHtml(key)}">${escapeHtml(sample.label)}</option>`
+  )).join('');
+}
+
+function loadSampleByKey(sampleKey) {
+  const sample = sampleLibrary[sampleKey];
+
+  if (!sample) {
+    return;
+  }
+
+  appState.pageModel = sample.create();
+  appState.selectedNodeId = null;
+  refreshAfterModelEdit();
+  notifications.show(`Loaded ${sample.label} sample`);
+}
+
 function renderPalette() {
   const palette = document.querySelector('#palette');
 
@@ -2064,7 +2854,15 @@ function renderPalette() {
     return;
   }
 
+  const searchTerm = String(appState.paletteSearch || '').trim().toLowerCase();
+
   const groupedEntries = Object.entries(componentRegistry).reduce((groups, [type, registryEntry]) => {
+    const searchableText = `${registryEntry.label} ${registryEntry.category} ${type}`.toLowerCase();
+
+    if (searchTerm && !searchableText.includes(searchTerm)) {
+      return groups;
+    }
+
     if (!groups.has(registryEntry.category)) {
       groups.set(registryEntry.category, []);
     }
@@ -2074,15 +2872,39 @@ function renderPalette() {
   }, new Map());
 
   palette.innerHTML = '';
+  const searchLabel = document.createElement('label');
+  searchLabel.className = 'palette-search';
+  searchLabel.innerHTML = '<span>Search components</span>';
+
+  const searchInput = document.createElement('input');
+  searchInput.type = 'search';
+  searchInput.placeholder = 'Search palette';
+  searchInput.value = appState.paletteSearch;
+  searchInput.dataset.paletteSearch = 'true';
+  searchLabel.append(searchInput);
+  palette.append(searchLabel);
+
+  if (!groupedEntries.size) {
+    const empty = document.createElement('div');
+    empty.className = 'palette-empty';
+    empty.textContent = 'No components match your search.';
+    palette.append(empty);
+    return;
+  }
 
   groupedEntries.forEach((entries, category) => {
-    const group = document.createElement('section');
+    const group = document.createElement('details');
     group.className = 'palette-group';
+    group.dataset.paletteGroup = category;
+    group.open = appState.paletteOpenGroups[category] !== false;
 
-    const title = document.createElement('h3');
+    const title = document.createElement('summary');
     title.className = 'palette-title';
-    title.textContent = category;
+    title.innerHTML = `<span>${escapeHtml(category)}</span><span>${entries.length}</span>`;
     group.append(title);
+
+    const itemList = document.createElement('div');
+    itemList.className = 'palette-group-items';
 
     entries.forEach(([type, registryEntry]) => {
       const button = document.createElement('button');
@@ -2091,9 +2913,13 @@ function renderPalette() {
       button.draggable = true;
       button.dataset.componentType = type;
       button.textContent = registryEntry.label;
-      group.append(button);
+      itemList.append(button);
     });
 
+    group.append(itemList);
+    group.addEventListener('toggle', () => {
+      appState.paletteOpenGroups[category] = group.open;
+    });
     palette.append(group);
   });
 }
@@ -2302,6 +3128,60 @@ function deleteSelectedNode() {
   refreshAfterModelEdit();
 }
 
+function duplicateSelectedNode() {
+  const selectedNode = selectedEditableNode();
+
+  if (!selectedNode || selectedNode.id === 'root') {
+    notifications.show('Select a component to duplicate');
+    return;
+  }
+
+  const parentNode = findNodeParent(selectedNode.id);
+
+  if (!parentNode) {
+    notifications.show('Select a component to duplicate');
+    return;
+  }
+
+  const selectedIndex = parentNode.children.findIndex((childNode) => childNode.id === selectedNode.id);
+  const clone = cloneNodeWithFreshIds(selectedNode);
+  insertNode(parentNode, clone, selectedIndex + 1);
+  appState.selectedNodeId = clone.id;
+  refreshAfterModelEdit();
+  scrollSelectedNodeIntoView();
+  notifications.show('Component duplicated');
+}
+
+function moveSelectedNode(direction) {
+  const selectedNode = selectedEditableNode();
+
+  if (!selectedNode || selectedNode.id === 'root') {
+    notifications.show('Select a component to move');
+    return;
+  }
+
+  const parentNode = findNodeParent(selectedNode.id);
+
+  if (!parentNode || !Array.isArray(parentNode.children)) {
+    notifications.show('Select a component to move');
+    return;
+  }
+
+  const currentIndex = parentNode.children.findIndex((childNode) => childNode.id === selectedNode.id);
+  const nextIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
+
+  if (currentIndex < 0 || nextIndex < 0 || nextIndex >= parentNode.children.length) {
+    notifications.show(direction === 'up' ? 'Already at the top' : 'Already at the bottom');
+    return;
+  }
+
+  parentNode.children.splice(currentIndex, 1);
+  parentNode.children.splice(nextIndex, 0, selectedNode);
+  refreshAfterModelEdit();
+  scrollSelectedNodeIntoView();
+  notifications.show(direction === 'up' ? 'Moved up' : 'Moved down');
+}
+
 function resetPage() {
   appState.pageModel = emptyPageModel();
   appState.selectedNodeId = null;
@@ -2313,6 +3193,67 @@ function clearSavedPage() {
   if (storage.clear()) {
     notifications.show('Saved page cleared');
   }
+}
+
+function exportPageJson() {
+  exporter.download(
+    'ui-builder-model.json',
+    JSON.stringify(appState.pageModel, null, 2),
+    'application/json;charset=utf-8'
+  );
+}
+
+function importPageJson(file) {
+  if (!file) {
+    return;
+  }
+
+  const reader = new FileReader();
+
+  reader.addEventListener('load', () => {
+    try {
+      const model = JSON.parse(String(reader.result || ''));
+
+      if (!isValidModelNode(model)) {
+        notifications.show('Invalid builder JSON');
+        return;
+      }
+
+      appState.pageModel = model;
+      appState.selectedNodeId = null;
+      refreshAfterModelEdit();
+      notifications.show('Builder JSON imported');
+    } catch (error) {
+      notifications.show('Invalid builder JSON');
+    }
+  });
+
+  reader.readAsText(file);
+}
+
+function openExportPanel() {
+  const exportPanel = document.querySelector('#exportPanel');
+
+  if (!exportPanel) {
+    return;
+  }
+
+  exportPanel.hidden = false;
+  exportPanel.classList.add('is-open');
+  exporter.renderCodePanel();
+  document.querySelector('.code-tab.is-active')?.focus();
+}
+
+function closeExportPanel() {
+  const exportPanel = document.querySelector('#exportPanel');
+
+  if (!exportPanel) {
+    return;
+  }
+
+  exportPanel.classList.remove('is-open');
+  exportPanel.hidden = true;
+  document.querySelector('#openExportPanelBtn')?.focus();
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -2328,6 +3269,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  appState.lastModelSnapshot = snapshotCurrentModel();
+  renderSampleOptions();
   renderPalette();
   renderer.renderCanvas();
   renderInspector();
@@ -2337,19 +3280,44 @@ document.addEventListener('DOMContentLoaded', () => {
   const canvas = document.querySelector('#canvas');
   const palette = document.querySelector('#palette');
   const inspector = document.querySelector('#inspector');
-  const sampleButton = document.querySelector('#loadSampleBtn');
+  const undoButton = document.querySelector('#undoBtn');
+  const redoButton = document.querySelector('#redoBtn');
+  const sampleSelect = document.querySelector('#sampleSelect');
   const deleteButton = document.querySelector('#deleteNodeBtn');
+  const duplicateButton = document.querySelector('#duplicateNodeBtn');
+  const moveUpButton = document.querySelector('#moveNodeUpBtn');
+  const moveDownButton = document.querySelector('#moveNodeDownBtn');
   const resetButton = document.querySelector('#resetBtn');
   const clearStorageButton = document.querySelector('#clearStorageBtn');
+  const exportJsonButton = document.querySelector('#exportJsonBtn');
+  const importJsonButton = document.querySelector('#importJsonBtn');
+  const importJsonInput = document.querySelector('#importJsonInput');
+  const openExportPanelButton = document.querySelector('#openExportPanelBtn');
+  const closeExportPanelButton = document.querySelector('#closeExportPanelBtn');
+  const exportPanel = document.querySelector('#exportPanel');
   const previewButtons = document.querySelectorAll('.preview-size');
   const codeTabs = document.querySelectorAll('.code-tab');
   const copyCodeButton = document.querySelector('#copyCodeBtn');
+  const previewExportButton = document.querySelector('#previewExportBtn');
   const downloadHtmlButton = document.querySelector('#downloadHtmlBtn');
   const downloadCssButton = document.querySelector('#downloadCssBtn');
   const downloadJsButton = document.querySelector('#downloadJsBtn');
+  const downloadSingleHtmlButton = document.querySelector('#downloadSingleHtmlBtn');
   const downloadZipButton = document.querySelector('#downloadZipBtn');
 
+  syncHistoryButtons();
+
   if (palette) {
+    palette.addEventListener('input', (event) => {
+      if (!event.target.matches('[data-palette-search]')) {
+        return;
+      }
+
+      appState.paletteSearch = event.target.value;
+      renderPalette();
+      document.querySelector('[data-palette-search]')?.focus();
+    });
+
     palette.addEventListener('dragstart', (event) => {
       const paletteItem = event.target.closest('.palette-item');
 
@@ -2379,6 +3347,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (canvas) {
     canvas.addEventListener('click', (event) => {
+      const quickAddOption = event.target.closest('[data-quick-add-type]');
+
+      if (quickAddOption) {
+        event.preventDefault();
+        event.stopPropagation();
+        const parentElement = quickAddOption.closest('[data-node-id]');
+        addComponentToParent(parentElement?.dataset.nodeId, quickAddOption.dataset.quickAddType);
+        return;
+      }
+
+      if (event.target.closest('[data-quick-add-toggle]')) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.target.closest('.builder-quick-add')?.classList.toggle('is-open');
+        return;
+      }
+
       if (event.target.closest('a, button')) {
         event.preventDefault();
       }
@@ -2473,13 +3458,10 @@ document.addEventListener('DOMContentLoaded', () => {
     inspector.addEventListener('click', handleInspectorClick);
   }
 
-  if (sampleButton) {
-    sampleButton.addEventListener('click', () => {
-      appState.pageModel = samplePageModel();
-      appState.selectedNodeId = null;
-      refreshAfterModelEdit();
-    });
-  }
+  sampleSelect?.addEventListener('change', () => {
+    loadSampleByKey(sampleSelect.value);
+    sampleSelect.value = '';
+  });
 
   previewButtons.forEach((button) => {
     button.addEventListener('click', () => {
@@ -2494,13 +3476,66 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && exportPanel?.classList.contains('is-open')) {
+      event.preventDefault();
+      closeExportPanel();
+      return;
+    }
+
+    const isUndo = (event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z';
+    const isRedo = (event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'z';
+    const isDuplicate = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd';
+    const isDelete = !event.ctrlKey && !event.metaKey && !event.altKey && (event.key === 'Delete' || event.key === 'Backspace');
+
+    if (!isUndo && !isRedo && !isDuplicate && !isDelete) {
+      return;
+    }
+
+    if (event.target.closest?.('input, textarea, [contenteditable="true"]')) {
+      return;
+    }
+
+    event.preventDefault();
+
+    if (isRedo) {
+      redoChange();
+    } else if (isDuplicate) {
+      duplicateSelectedNode();
+    } else if (isDelete) {
+      deleteSelectedNode();
+    } else {
+      undoChange();
+    }
+  });
+
+  undoButton?.addEventListener('click', undoChange);
+  redoButton?.addEventListener('click', redoChange);
   deleteButton?.addEventListener('click', deleteSelectedNode);
+  duplicateButton?.addEventListener('click', duplicateSelectedNode);
+  moveUpButton?.addEventListener('click', () => moveSelectedNode('up'));
+  moveDownButton?.addEventListener('click', () => moveSelectedNode('down'));
   resetButton?.addEventListener('click', resetPage);
   clearStorageButton?.addEventListener('click', clearSavedPage);
+  exportJsonButton?.addEventListener('click', exportPageJson);
+  importJsonButton?.addEventListener('click', () => importJsonInput?.click());
+  importJsonInput?.addEventListener('change', () => {
+    importPageJson(importJsonInput.files?.[0]);
+    importJsonInput.value = '';
+  });
+  openExportPanelButton?.addEventListener('click', openExportPanel);
+  closeExportPanelButton?.addEventListener('click', closeExportPanel);
+  exportPanel?.addEventListener('click', (event) => {
+    if (event.target === exportPanel) {
+      closeExportPanel();
+    }
+  });
   copyCodeButton?.addEventListener('click', () => exporter.copyActiveCode());
+  previewExportButton?.addEventListener('click', () => exporter.openPreviewWindow());
   downloadHtmlButton?.addEventListener('click', () => exporter.downloadHtml());
   downloadCssButton?.addEventListener('click', () => exporter.downloadCss());
   downloadJsButton?.addEventListener('click', () => exporter.downloadJs());
+  downloadSingleHtmlButton?.addEventListener('click', () => exporter.downloadSingleHtml());
   downloadZipButton?.addEventListener('click', () => exporter.downloadZip());
 
   console.log('UI Builder ready');
