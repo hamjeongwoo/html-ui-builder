@@ -216,6 +216,83 @@ function refreshApp() {
   }
 }
 
+function savePageIfPresent() {
+  if (typeof storage !== 'undefined' && storage && typeof storage.save === 'function') {
+    storage.save(appState.pageModel);
+  }
+}
+
+function refreshAfterModelEdit() {
+  refreshApp();
+  savePageIfPresent();
+}
+
+function refreshAfterInspectorEdit(sourceElement) {
+  const focusSelector = inspectorFocusSelector(sourceElement);
+  const selectionRange = inspectorSelectionRange(sourceElement);
+
+  refreshAfterModelEdit();
+
+  if (!focusSelector) {
+    return;
+  }
+
+  const nextElement = document.querySelector(focusSelector);
+
+  if (!nextElement) {
+    return;
+  }
+
+  nextElement.focus();
+
+  if (selectionRange && 'setSelectionRange' in nextElement) {
+    try {
+      nextElement.setSelectionRange(selectionRange.start, selectionRange.end);
+    } catch (error) {
+      // Non-text inputs, such as color pickers, can be focused but not ranged.
+    }
+  }
+}
+
+function inspectorSelectionRange(element) {
+  if (!element || !('selectionStart' in element)) {
+    return null;
+  }
+
+  try {
+    return {
+      start: element.selectionStart,
+      end: element.selectionEnd
+    };
+  } catch (error) {
+    return null;
+  }
+}
+
+function inspectorFocusSelector(element) {
+  if (!element || !element.dataset) {
+    return '';
+  }
+
+  const selectors = ['#inspector'];
+
+  ['propKey', 'styleKey', 'arrayKey', 'itemIndex', 'itemField', 'tableKey', 'rowIndex', 'columnIndex'].forEach((key) => {
+    if (element.dataset[key] !== undefined) {
+      selectors.push(`[data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}="${cssEscapeValue(element.dataset[key])}"]`);
+    }
+  });
+
+  return selectors.length > 1 ? selectors.join(' ') : '';
+}
+
+function cssEscapeValue(value) {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(value);
+  }
+
+  return String(value).replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+}
+
 function showNotification(message) {
   const notification = document.querySelector('#notification');
 
@@ -266,6 +343,14 @@ function nodeShell(node, classNames, content, options = {}) {
   ].filter(Boolean);
 
   return `<${options.tag || 'div'} ${attributes.join(' ')}>${content}</${options.tag || 'div'}>`;
+}
+
+function editableText(content, attributes = {}) {
+  const datasetAttributes = Object.entries(attributes)
+    .map(([key, value]) => `${key}="${escapeHtml(value)}"`)
+    .join(' ');
+
+  return `<span class="inline-editable" contenteditable="true" spellcheck="true" ${datasetAttributes}>${escapeHtml(content)}</span>`;
 }
 
 function renderChildren(node) {
@@ -337,15 +422,15 @@ const renderer = {
 
     heading(node) {
       const level = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(node.props.level) ? node.props.level : 'h2';
-      return nodeShell(node, [], escapeHtml(node.props.text || 'Heading'), { tag: level });
+      return nodeShell(node, [], editableText(node.props.text || 'Heading', { 'data-inline-prop-key': 'text' }), { tag: level });
     },
 
     paragraph(node) {
-      return nodeShell(node, [], escapeHtml(node.props.text || 'Write a paragraph here.'), { tag: 'p' });
+      return nodeShell(node, [], editableText(node.props.text || 'Write a paragraph here.', { 'data-inline-prop-key': 'text' }), { tag: 'p' });
     },
 
     button(node) {
-      return nodeShell(node, [], escapeHtml(node.props.text || 'Button'), { tag: 'a' });
+      return nodeShell(node, [], editableText(node.props.text || 'Button', { 'data-inline-prop-key': 'text' }), { tag: 'a' });
     },
 
     image(node) {
@@ -358,14 +443,14 @@ const renderer = {
       return nodeShell(
         node,
         [],
-        `<h3>${escapeHtml(node.props.title || 'Card title')}</h3><p>${escapeHtml(node.props.text || 'Card content')}</p>`
+        `<h3>${editableText(node.props.title || 'Card title', { 'data-inline-prop-key': 'title' })}</h3><p>${editableText(node.props.text || 'Card content', { 'data-inline-prop-key': 'text' })}</p>`
       );
     },
 
     cardList(node) {
       const items = Array.isArray(node.props.items) ? node.props.items : [];
-      const cards = items.map((item) => (
-        `<article class="builder-card-list-item"><h3>${escapeHtml(item.title || 'Card title')}</h3><p>${escapeHtml(item.text || '')}</p></article>`
+      const cards = items.map((item, index) => (
+        `<article class="builder-card-list-item"><h3>${editableText(item.title || 'Card title', { 'data-inline-array-key': 'items', 'data-inline-index': index, 'data-inline-field': 'title' })}</h3><p>${editableText(item.text || '', { 'data-inline-array-key': 'items', 'data-inline-index': index, 'data-inline-field': 'text' })}</p></article>`
       )).join('');
 
       return nodeShell(node, [], cards || '<div class="builder-empty-drop">No cards yet</div>');
@@ -408,28 +493,28 @@ const renderer = {
     },
 
     formGroup(node) {
-      const content = `<h3>${escapeHtml(node.props.title || 'Form group')}</h3>${renderChildren(node) || renderEmptyDropHint(node)}`;
+      const content = `<h3>${editableText(node.props.title || 'Form group', { 'data-inline-prop-key': 'title' })}</h3>${renderChildren(node) || renderEmptyDropHint(node)}`;
       return nodeShell(node, ['builder-drop-capable'], content, { tag: 'form', dropZone: node.id });
     },
 
     tabs(node) {
       const tabs = Array.isArray(node.props.tabs) ? node.props.tabs : [];
       const tabButtons = tabs.map((tab, index) => (
-        `<button type="button" class="${index === 0 ? 'is-active' : ''}" tabindex="-1">${escapeHtml(tab.label || `Tab ${index + 1}`)}</button>`
+        `<button type="button" class="${index === 0 ? 'is-active' : ''}" tabindex="-1">${editableText(tab.label || `Tab ${index + 1}`, { 'data-inline-array-key': 'tabs', 'data-inline-index': index, 'data-inline-field': 'label' })}</button>`
       )).join('');
       const activeContent = tabs[0]?.content || 'Tab content';
 
       return nodeShell(
         node,
         [],
-        `<div class="builder-tabs-list">${tabButtons}</div><div class="builder-tab-panel">${escapeHtml(activeContent)}</div>`
+        `<div class="builder-tabs-list">${tabButtons}</div><div class="builder-tab-panel">${editableText(activeContent, { 'data-inline-array-key': 'tabs', 'data-inline-index': 0, 'data-inline-field': 'content' })}</div>`
       );
     },
 
     accordion(node) {
       const items = Array.isArray(node.props.items) ? node.props.items : [];
       const content = items.map((item, index) => (
-        `<details ${index === 0 ? 'open' : ''}><summary>${escapeHtml(item.title || `Item ${index + 1}`)}</summary><p>${escapeHtml(item.content || '')}</p></details>`
+        `<details ${index === 0 ? 'open' : ''}><summary>${editableText(item.title || `Item ${index + 1}`, { 'data-inline-array-key': 'items', 'data-inline-index': index, 'data-inline-field': 'title' })}</summary><p>${editableText(item.content || '', { 'data-inline-array-key': 'items', 'data-inline-index': index, 'data-inline-field': 'content' })}</p></details>`
       )).join('');
 
       return nodeShell(node, [], content || '<div class="builder-empty-drop">No accordion items</div>');
@@ -439,7 +524,7 @@ const renderer = {
       return nodeShell(
         node,
         [],
-        `<button type="button" tabindex="-1">${escapeHtml(node.props.buttonText || 'Open modal')}</button><div class="builder-modal-preview"><h3>${escapeHtml(node.props.title || 'Modal title')}</h3><p>${escapeHtml(node.props.content || 'Modal content')}</p></div>`
+        `<button type="button" tabindex="-1">${editableText(node.props.buttonText || 'Open modal', { 'data-inline-prop-key': 'buttonText' })}</button><div class="builder-modal-preview"><h3>${editableText(node.props.title || 'Modal title', { 'data-inline-prop-key': 'title' })}</h3><p>${editableText(node.props.content || 'Modal content', { 'data-inline-prop-key': 'content' })}</p></div>`
       );
     },
 
@@ -455,14 +540,207 @@ const renderer = {
     },
 
     navbar(node) {
-      const links = (Array.isArray(node.props.links) ? node.props.links : []).map((link) => (
-        `<a href="#">${escapeHtml(link)}</a>`
+      const links = (Array.isArray(node.props.links) ? node.props.links : []).map((link, index) => (
+        `<a href="#">${editableText(link, { 'data-inline-array-key': 'links', 'data-inline-index': index })}</a>`
       )).join('');
 
-      return nodeShell(node, [], `<strong>${escapeHtml(node.props.brand || 'Brand')}</strong><nav>${links}</nav>`, { tag: 'header' });
+      return nodeShell(node, [], `<strong>${editableText(node.props.brand || 'Brand', { 'data-inline-prop-key': 'brand' })}</strong><nav>${links}</nav>`, { tag: 'header' });
     }
   }
 };
+
+function inspectorInput(label, value, attributes = {}, options = {}) {
+  const attrString = Object.entries(attributes)
+    .map(([key, attrValue]) => `${key}="${escapeHtml(attrValue)}"`)
+    .join(' ');
+  const tag = options.multiline ? 'textarea' : 'input';
+  const type = options.type || 'text';
+  const input = tag === 'textarea'
+    ? `<textarea ${attrString}>${escapeHtml(value || '')}</textarea>`
+    : `<input type="${escapeHtml(type)}" value="${escapeHtml(value || '')}" ${attrString}>`;
+
+  return `<label class="inspector-field"><span>${escapeHtml(label)}</span>${input}</label>`;
+}
+
+function inspectorSelect(label, value, attributes = {}, choices = []) {
+  const attrString = Object.entries(attributes)
+    .map(([key, attrValue]) => `${key}="${escapeHtml(attrValue)}"`)
+    .join(' ');
+  const options = choices.map((choice) => (
+    `<option value="${escapeHtml(choice.value)}" ${choice.value === value ? 'selected' : ''}>${escapeHtml(choice.label)}</option>`
+  )).join('');
+
+  return `<label class="inspector-field"><span>${escapeHtml(label)}</span><select ${attrString}>${options}</select></label>`;
+}
+
+function inspectorSection(title, content) {
+  if (!content) {
+    return '';
+  }
+
+  return `<section class="inspector-section"><h4>${escapeHtml(title)}</h4>${content}</section>`;
+}
+
+function colorInputValue(value, fallback = '#ffffff') {
+  return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? value : fallback;
+}
+
+function renderCommonInspectorControls(node) {
+  return inspectorSection('Common', [
+    inspectorInput('Class name', node.props.className || '', { 'data-prop-key': 'className' }),
+    inspectorInput('Margin', node.styles.margin || '', { 'data-style-key': 'margin' }),
+    inspectorInput('Padding', node.styles.padding || '', { 'data-style-key': 'padding' }),
+    inspectorInput('Width', node.styles.width || '', { 'data-style-key': 'width' }),
+    inspectorInput('Background', colorInputValue(node.styles.backgroundColor), { 'data-style-key': 'backgroundColor' }, { type: 'color' }),
+    inspectorInput('Text color', colorInputValue(node.styles.color, '#101828'), { 'data-style-key': 'color' }, { type: 'color' }),
+    inspectorInput('Border', node.styles.border || '', { 'data-style-key': 'border' }),
+    inspectorInput('Border radius', node.styles.borderRadius || '', { 'data-style-key': 'borderRadius' }),
+    inspectorSelect('Alignment', node.styles.textAlign || '', { 'data-style-key': 'textAlign' }, [
+      { value: '', label: 'Default' },
+      { value: 'left', label: 'Left' },
+      { value: 'center', label: 'Center' },
+      { value: 'right', label: 'Right' },
+      { value: 'justify', label: 'Justify' }
+    ])
+  ].join(''));
+}
+
+function arrayDefaultItem(node, arrayKey) {
+  if (arrayKey === 'tabs') {
+    return { label: `Tab ${(node.props.tabs || []).length + 1}`, content: 'Tab content' };
+  }
+
+  if (arrayKey === 'items' && node.type === 'accordion') {
+    return { title: `Item ${(node.props.items || []).length + 1}`, content: 'Accordion content' };
+  }
+
+  if (arrayKey === 'items') {
+    return { title: 'Card title', text: 'Card content' };
+  }
+
+  if (arrayKey === 'links') {
+    return `Link ${(node.props.links || []).length + 1}`;
+  }
+
+  if (arrayKey === 'options') {
+    return `Option ${(node.props.options || []).length + 1}`;
+  }
+
+  return '';
+}
+
+function renderObjectArrayControls(title, arrayKey, items, fields) {
+  const rows = (Array.isArray(items) ? items : []).map((item, index) => {
+    const controls = fields.map((field) => inspectorInput(
+      field.label,
+      item[field.key] || '',
+      { 'data-array-key': arrayKey, 'data-item-index': index, 'data-item-field': field.key },
+      { multiline: field.multiline }
+    )).join('');
+
+    return `<div class="inspector-repeat-item"><div class="inspector-repeat-header"><strong>${escapeHtml(title)} ${index + 1}</strong><button type="button" data-inspector-action="array-remove" data-array-key="${escapeHtml(arrayKey)}" data-item-index="${index}">Remove</button></div>${controls}</div>`;
+  }).join('');
+
+  return inspectorSection(title, `${rows}<button class="inspector-add" type="button" data-inspector-action="array-add" data-array-key="${escapeHtml(arrayKey)}">Add ${escapeHtml(title)}</button>`);
+}
+
+function renderStringArrayControls(title, arrayKey, items) {
+  const rows = (Array.isArray(items) ? items : []).map((item, index) => (
+    `<div class="inspector-repeat-row">${inspectorInput(`${title} ${index + 1}`, item || '', { 'data-array-key': arrayKey, 'data-item-index': index })}<button type="button" data-inspector-action="array-remove" data-array-key="${escapeHtml(arrayKey)}" data-item-index="${index}">Remove</button></div>`
+  )).join('');
+
+  return inspectorSection(title, `${rows}<button class="inspector-add" type="button" data-inspector-action="array-add" data-array-key="${escapeHtml(arrayKey)}">Add ${escapeHtml(title)}</button>`);
+}
+
+function renderTableControls(node) {
+  const columns = Array.isArray(node.props.columns) && node.props.columns.length ? node.props.columns : ['Column 1'];
+  const rows = Array.isArray(node.props.rows) && node.props.rows.length ? node.props.rows : [['']];
+  const columnControls = columns.map((column, index) => (
+    `<div class="inspector-repeat-row">${inspectorInput(`Column ${index + 1}`, column || '', { 'data-table-key': 'column', 'data-column-index': index })}<button type="button" data-inspector-action="table-remove-column" data-column-index="${index}">Remove</button></div>`
+  )).join('');
+  const rowControls = rows.map((row, rowIndex) => {
+    const cells = columns.map((_, columnIndex) => inspectorInput(
+      `Cell ${columnIndex + 1}`,
+      row[columnIndex] || '',
+      { 'data-table-key': 'cell', 'data-row-index': rowIndex, 'data-column-index': columnIndex }
+    )).join('');
+
+    return `<div class="inspector-repeat-item"><div class="inspector-repeat-header"><strong>Row ${rowIndex + 1}</strong><button type="button" data-inspector-action="table-remove-row" data-row-index="${rowIndex}">Remove</button></div>${cells}</div>`;
+  }).join('');
+
+  return inspectorSection(
+    'Table',
+    `<div class="inspector-repeat-group"><h5>Columns</h5>${columnControls}<button class="inspector-add" type="button" data-inspector-action="table-add-column">Add Column</button></div><div class="inspector-repeat-group"><h5>Rows</h5>${rowControls}<button class="inspector-add" type="button" data-inspector-action="table-add-row">Add Row</button></div>`
+  );
+}
+
+function renderComponentInspectorControls(node) {
+  switch (node.type) {
+    case 'heading':
+      return inspectorSection('Heading', [
+        inspectorSelect('Level', node.props.level || 'h2', { 'data-prop-key': 'level' }, ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((level) => ({ value: level, label: level.toUpperCase() }))),
+        inspectorInput('Text', node.props.text || '', { 'data-prop-key': 'text' }, { multiline: true })
+      ].join(''));
+    case 'paragraph':
+      return inspectorSection('Paragraph', inspectorInput('Text', node.props.text || '', { 'data-prop-key': 'text' }, { multiline: true }));
+    case 'button':
+      return inspectorSection('Button', [
+        inspectorInput('Text', node.props.text || '', { 'data-prop-key': 'text' }),
+        inspectorInput('Href', node.props.href || '', { 'data-prop-key': 'href' })
+      ].join(''));
+    case 'image':
+      return inspectorSection('Image', [
+        inspectorInput('Source', node.props.src || '', { 'data-prop-key': 'src' }),
+        inspectorInput('Alt text', node.props.alt || '', { 'data-prop-key': 'alt' })
+      ].join(''));
+    case 'input':
+    case 'textarea':
+      return inspectorSection('Form Field', [
+        inspectorInput('Label', node.props.label || '', { 'data-prop-key': 'label' }),
+        inspectorInput('Placeholder', node.props.placeholder || '', { 'data-prop-key': 'placeholder' })
+      ].join(''));
+    case 'checkbox':
+      return inspectorSection('Checkbox', inspectorInput('Label', node.props.label || '', { 'data-prop-key': 'label' }));
+    case 'select':
+      return inspectorSection('Select', inspectorInput('Label', node.props.label || '', { 'data-prop-key': 'label' })) +
+        renderStringArrayControls('Option', 'options', node.props.options);
+    case 'formGroup':
+      return inspectorSection('Form Group', inspectorInput('Title', node.props.title || '', { 'data-prop-key': 'title' }));
+    case 'tabs':
+      return renderObjectArrayControls('Tab', 'tabs', node.props.tabs, [
+        { key: 'label', label: 'Label' },
+        { key: 'content', label: 'Content', multiline: true }
+      ]);
+    case 'accordion':
+      return renderObjectArrayControls('Accordion Item', 'items', node.props.items, [
+        { key: 'title', label: 'Title' },
+        { key: 'content', label: 'Content', multiline: true }
+      ]);
+    case 'table':
+      return renderTableControls(node);
+    case 'navbar':
+      return inspectorSection('Navbar', inspectorInput('Brand', node.props.brand || '', { 'data-prop-key': 'brand' })) +
+        renderStringArrayControls('Link', 'links', node.props.links);
+    case 'modal':
+      return inspectorSection('Modal', [
+        inspectorInput('Button text', node.props.buttonText || '', { 'data-prop-key': 'buttonText' }),
+        inspectorInput('Title', node.props.title || '', { 'data-prop-key': 'title' }),
+        inspectorInput('Content', node.props.content || '', { 'data-prop-key': 'content' }, { multiline: true })
+      ].join(''));
+    case 'card':
+      return inspectorSection('Card', [
+        inspectorInput('Title', node.props.title || '', { 'data-prop-key': 'title' }),
+        inspectorInput('Text', node.props.text || '', { 'data-prop-key': 'text' }, { multiline: true })
+      ].join(''));
+    case 'cardList':
+      return renderObjectArrayControls('Card', 'items', node.props.items, [
+        { key: 'title', label: 'Title' },
+        { key: 'text', label: 'Text', multiline: true }
+      ]);
+    default:
+      return '';
+  }
+}
 
 function renderInspector() {
   const inspector = document.querySelector('#inspector');
@@ -480,9 +758,9 @@ function renderInspector() {
   }
 
   const registryEntry = componentRegistry[selectedNode.type];
-  inspector.className = 'inspector inspector-summary';
+  inspector.className = 'inspector inspector-editor';
   inspector.innerHTML = `
-    <div>
+    <div class="inspector-summary">
       <p class="inspector-kicker">Selected</p>
       <h3>${escapeHtml(registryEntry?.label || selectedNode.type)}</h3>
       <dl>
@@ -494,7 +772,220 @@ function renderInspector() {
         <dd>${(selectedNode.children || []).length}</dd>
       </dl>
     </div>
+    ${renderCommonInspectorControls(selectedNode)}
+    ${renderComponentInspectorControls(selectedNode)}
   `;
+}
+
+function selectedEditableNode() {
+  return appState.selectedNodeId ? findNode(appState.selectedNodeId) : null;
+}
+
+function normalizeTableShape(node) {
+  if (!Array.isArray(node.props.columns) || !node.props.columns.length) {
+    node.props.columns = ['Column 1'];
+  }
+
+  if (!Array.isArray(node.props.rows) || !node.props.rows.length) {
+    node.props.rows = [Array.from({ length: node.props.columns.length }, () => '')];
+  }
+
+  node.props.rows = node.props.rows.map((row) => {
+    const normalizedRow = Array.isArray(row) ? row.slice(0, node.props.columns.length) : [];
+
+    while (normalizedRow.length < node.props.columns.length) {
+      normalizedRow.push('');
+    }
+
+    return normalizedRow;
+  });
+}
+
+function updateInspectorValue(target) {
+  const node = selectedEditableNode();
+
+  if (!node) {
+    return false;
+  }
+
+  if (target.dataset.propKey) {
+    node.props[target.dataset.propKey] = target.value;
+    return true;
+  }
+
+  if (target.dataset.styleKey) {
+    node.styles[target.dataset.styleKey] = target.value;
+    return true;
+  }
+
+  if (target.dataset.arrayKey) {
+    const arrayKey = target.dataset.arrayKey;
+    const itemIndex = Number(target.dataset.itemIndex);
+
+    if (!Array.isArray(node.props[arrayKey]) || !Number.isInteger(itemIndex)) {
+      return false;
+    }
+
+    if (target.dataset.itemField) {
+      node.props[arrayKey][itemIndex][target.dataset.itemField] = target.value;
+      return true;
+    }
+
+    node.props[arrayKey][itemIndex] = target.value;
+    return true;
+  }
+
+  if (target.dataset.tableKey) {
+    normalizeTableShape(node);
+
+    if (target.dataset.tableKey === 'column') {
+      const columnIndex = Number(target.dataset.columnIndex);
+      node.props.columns[columnIndex] = target.value;
+      return true;
+    }
+
+    if (target.dataset.tableKey === 'cell') {
+      const rowIndex = Number(target.dataset.rowIndex);
+      const columnIndex = Number(target.dataset.columnIndex);
+      node.props.rows[rowIndex][columnIndex] = target.value;
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function handleInspectorClick(event) {
+  const actionButton = event.target.closest('[data-inspector-action]');
+  const node = selectedEditableNode();
+
+  if (!actionButton || !node) {
+    return;
+  }
+
+  const action = actionButton.dataset.inspectorAction;
+  const arrayKey = actionButton.dataset.arrayKey;
+
+  if (action === 'array-add' && arrayKey) {
+    if (!Array.isArray(node.props[arrayKey])) {
+      node.props[arrayKey] = [];
+    }
+
+    node.props[arrayKey].push(arrayDefaultItem(node, arrayKey));
+    refreshAfterModelEdit();
+    return;
+  }
+
+  if (action === 'array-remove' && arrayKey) {
+    const itemIndex = Number(actionButton.dataset.itemIndex);
+
+    if (Array.isArray(node.props[arrayKey]) && node.props[arrayKey].length > 1 && Number.isInteger(itemIndex)) {
+      node.props[arrayKey].splice(itemIndex, 1);
+      refreshAfterModelEdit();
+    } else {
+      showNotification('Keep at least one item');
+    }
+
+    return;
+  }
+
+  if (node.type !== 'table') {
+    return;
+  }
+
+  normalizeTableShape(node);
+
+  if (action === 'table-add-column') {
+    node.props.columns.push(`Column ${node.props.columns.length + 1}`);
+    node.props.rows.forEach((row) => row.push(''));
+    refreshAfterModelEdit();
+    return;
+  }
+
+  if (action === 'table-remove-column') {
+    const columnIndex = Number(actionButton.dataset.columnIndex);
+
+    if (node.props.columns.length > 1 && Number.isInteger(columnIndex)) {
+      node.props.columns.splice(columnIndex, 1);
+      node.props.rows.forEach((row) => row.splice(columnIndex, 1));
+      refreshAfterModelEdit();
+    } else {
+      showNotification('Keep at least one column');
+    }
+
+    return;
+  }
+
+  if (action === 'table-add-row') {
+    node.props.rows.push(Array.from({ length: node.props.columns.length }, () => ''));
+    refreshAfterModelEdit();
+    return;
+  }
+
+  if (action === 'table-remove-row') {
+    const rowIndex = Number(actionButton.dataset.rowIndex);
+
+    if (node.props.rows.length > 1 && Number.isInteger(rowIndex)) {
+      node.props.rows.splice(rowIndex, 1);
+      refreshAfterModelEdit();
+    } else {
+      showNotification('Keep at least one row');
+    }
+  }
+}
+
+function handleInlineEditBlur(event) {
+  const editable = event.target.closest('.inline-editable');
+  const nodeElement = editable?.closest('[data-node-id]');
+
+  if (!editable || !nodeElement) {
+    return;
+  }
+
+  const node = findNode(nodeElement.dataset.nodeId);
+  const nextText = editable.textContent.trim();
+
+  if (!node) {
+    return;
+  }
+
+  if (editable.dataset.inlinePropKey) {
+    node.props[editable.dataset.inlinePropKey] = nextText;
+    appState.selectedNodeId = node.id;
+    refreshAfterModelEdit();
+    return;
+  }
+
+  if (editable.dataset.inlineArrayKey) {
+    const arrayKey = editable.dataset.inlineArrayKey;
+    const itemIndex = Number(editable.dataset.inlineIndex);
+
+    if (!Array.isArray(node.props[arrayKey]) || !Number.isInteger(itemIndex)) {
+      return;
+    }
+
+    if (editable.dataset.inlineField) {
+      node.props[arrayKey][itemIndex][editable.dataset.inlineField] = nextText;
+    } else {
+      node.props[arrayKey][itemIndex] = nextText;
+    }
+
+    appState.selectedNodeId = node.id;
+    refreshAfterModelEdit();
+  }
+}
+
+function handleInlineEditKeydown(event) {
+  const editable = event.target.closest('.inline-editable');
+
+  if (!editable) {
+    return;
+  }
+
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    editable.blur();
+  }
 }
 
 function samplePageModel() {
@@ -852,6 +1343,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const canvas = document.querySelector('#canvas');
   const palette = document.querySelector('#palette');
+  const inspector = document.querySelector('#inspector');
   const sampleButton = document.querySelector('#loadSampleBtn');
   const deleteButton = document.querySelector('#deleteNodeBtn');
   const resetButton = document.querySelector('#resetBtn');
@@ -877,6 +1369,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (canvas) {
     canvas.addEventListener('click', (event) => {
+      if (event.target.closest('a, button')) {
+        event.preventDefault();
+      }
+
       const selectedElement = event.target.closest('[data-node-id]');
 
       if (!selectedElement || !canvas.contains(selectedElement)) {
@@ -889,6 +1385,11 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     canvas.addEventListener('dragstart', (event) => {
+      if (event.target.closest('.inline-editable')) {
+        event.preventDefault();
+        return;
+      }
+
       const draggedElement = event.target.closest('[data-node-id]');
 
       if (!draggedElement || !canvas.contains(draggedElement)) {
@@ -930,6 +1431,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
     canvas.addEventListener('drop', handleCanvasDrop);
     canvas.addEventListener('dragend', clearDragState);
+    canvas.addEventListener('blur', handleInlineEditBlur, true);
+    canvas.addEventListener('keydown', handleInlineEditKeydown);
+  }
+
+  if (inspector) {
+    inspector.addEventListener('input', (event) => {
+      if (updateInspectorValue(event.target)) {
+        refreshAfterInspectorEdit(event.target);
+      }
+    });
+
+    inspector.addEventListener('change', (event) => {
+      if (updateInspectorValue(event.target)) {
+        refreshAfterInspectorEdit(event.target);
+      }
+    });
+
+    inspector.addEventListener('click', handleInspectorClick);
   }
 
   if (sampleButton) {

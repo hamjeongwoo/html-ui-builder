@@ -289,27 +289,27 @@ git -c safe.directory=C:/Users/hjw/Documents/codex-workspace/ui-builder commit -
 - Modify: `styles.css`
 - Modify: `docs/superpowers/plans/2026-05-20-ui-builder.md`
 
-- [ ] **Step 1: Render common inspector controls**
+- [x] **Step 1: Render common inspector controls**
 
 When a node is selected, render fields for class name, margin, padding, width, background color, text color, border, border radius, and alignment. Use `data-prop-key` and `data-style-key` attributes for event delegation.
 
-- [ ] **Step 2: Render component-specific controls**
+- [x] **Step 2: Render component-specific controls**
 
 Add controls for heading level, text props, image src/alt, button href, form labels/placeholders, tab items, accordion items, table columns/rows, navbar brand/links, and modal content.
 
-- [ ] **Step 3: Wire inspector updates**
+- [x] **Step 3: Wire inspector updates**
 
 On input/change/click inside `#inspector`, update the selected node in the model, then refresh canvas, inspector, export panel, and storage.
 
-- [ ] **Step 4: Wire inline text editing**
+- [x] **Step 4: Wire inline text editing**
 
 Set `contenteditable="true"` on heading, paragraph, button text, card title/text, tab labels, accordion titles, navbar brand, and modal text where it is safe. On blur, write the edited text back to the corresponding prop.
 
-- [ ] **Step 5: Verify inspector and inline editing**
+- [x] **Step 5: Verify inspector and inline editing**
 
 Open `index.html`, load sample, edit text inline, change colors and spacing in the inspector, add/remove tab panes and table rows. Expected: changes persist in the canvas and survive a refresh.
 
-- [ ] **Step 6: Commit inspector**
+- [x] **Step 6: Commit inspector**
 
 Run:
 
