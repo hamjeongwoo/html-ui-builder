@@ -25,7 +25,7 @@
 - Create: `app.js`
 - Modify: `docs/superpowers/plans/2026-05-20-ui-builder.md`
 
-- [ ] **Step 1: Create the HTML shell**
+- [x] **Step 1: Create the HTML shell**
 
 Create `index.html` with this structure:
 
@@ -108,11 +108,11 @@ Create `index.html` with this structure:
 </html>
 ```
 
-- [ ] **Step 2: Add base CSS and layout**
+- [x] **Step 2: Add base CSS and layout**
 
 Create `styles.css` with a polished app layout: fixed-height topbar, three-column workspace, left palette, central canvas, right inspector, export panel, buttons, segmented controls, empty states, and notification styling. Use restrained colors with good contrast and avoid a one-hue palette.
 
-- [ ] **Step 3: Add startup JavaScript placeholder**
+- [x] **Step 3: Add startup JavaScript placeholder**
 
 Create `app.js` with:
 
@@ -139,11 +139,11 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 ```
 
-- [ ] **Step 4: Verify shell loads**
+- [x] **Step 4: Verify shell loads**
 
 Run by opening `index.html` in a browser or with the in-app browser using the local file path. Expected: the app shell renders without console errors and `UI Builder ready` appears in the console.
 
-- [ ] **Step 5: Commit shell**
+- [x] **Step 5: Commit shell**
 
 Run:
 

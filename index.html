@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pure UI Builder</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Pure HTML CSS JS</p>
+          <h1>UI Builder</h1>
+        </div>
+        <div class="topbar-actions">
+          <button id="loadSampleBtn" type="button">Sample</button>
+          <button id="resetBtn" type="button">Reset</button>
+          <button id="clearStorageBtn" type="button">Clear Save</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <aside class="panel palette-panel" aria-label="Component palette">
+          <div class="panel-header"><h2>Components</h2></div>
+          <div id="palette" class="palette"></div>
+        </aside>
+
+        <section class="canvas-column" aria-label="Builder canvas">
+          <div class="canvas-toolbar">
+            <div class="segmented" aria-label="Preview size">
+              <button class="preview-size is-active" type="button" data-size="desktop">Desktop</button>
+              <button class="preview-size" type="button" data-size="tablet">Tablet</button>
+              <button class="preview-size" type="button" data-size="mobile">Mobile</button>
+            </div>
+            <button id="deleteNodeBtn" type="button">Delete</button>
+          </div>
+          <div class="canvas-frame"><div id="canvas" class="canvas canvas-desktop" data-drop-zone="root"></div></div>
+        </section>
+
+        <aside class="panel inspector-panel" aria-label="Inspector">
+          <div class="panel-header"><h2>Inspector</h2></div>
+          <div id="inspector" class="inspector empty-state">Select a component to edit it.</div>
+        </aside>
+      </main>
+
+      <section class="export-panel" aria-label="Code export">
+        <div class="export-header">
+          <div class="code-tabs" aria-label="Code tabs">
+            <button class="code-tab is-active" type="button" data-code-tab="html">HTML</button>
+            <button class="code-tab" type="button" data-code-tab="css">CSS</button>
+            <button class="code-tab" type="button" data-code-tab="js">JS</button>
+          </div>
+          <div class="export-actions">
+            <button id="copyCodeBtn" type="button">Copy</button>
+            <button id="downloadHtmlBtn" type="button">Download HTML</button>
+            <button id="downloadCssBtn" type="button">Download CSS</button>
+            <button id="downloadJsBtn" type="button">Download JS</button>
+          </div>
+        </div>
+        <pre class="code-output"><code id="codeOutput"></code></pre>
+      </section>
+    </div>
+
+    <div id="notification" class="notification" role="status" aria-live="polite"></div>
+    <script src="app.js"></script>
+  </body>
+</html>
