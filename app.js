@@ -1146,6 +1146,129 @@ const exporter = {
     this.download('script.js', this.generateJs(), 'text/javascript;charset=utf-8');
   },
 
+  downloadZip() {
+    const files = [
+      { name: 'index.html', content: this.generateHtml() },
+      { name: 'styles.css', content: this.generateCss() },
+      { name: 'script.js', content: this.generateJs() }
+    ];
+    const blob = this.createZipBlob(files);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'ui-builder-export.zip';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    notifications.show('Downloaded ui-builder-export.zip');
+  },
+
+  createZipBlob(files) {
+    const encoder = new TextEncoder();
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    files.forEach((file) => {
+      const nameBytes = encoder.encode(file.name);
+      const contentBytes = encoder.encode(file.content);
+      const crc = this.crc32(contentBytes);
+      const localHeader = this.zipHeader([
+        0x04034b50,
+        20,
+        0,
+        0,
+        0,
+        0,
+        crc,
+        contentBytes.length,
+        contentBytes.length,
+        nameBytes.length,
+        0
+      ], [4, 2, 2, 2, 2, 2, 4, 4, 4, 2, 2]);
+      const centralHeader = this.zipHeader([
+        0x02014b50,
+        20,
+        20,
+        0,
+        0,
+        0,
+        0,
+        crc,
+        contentBytes.length,
+        contentBytes.length,
+        nameBytes.length,
+        0,
+        0,
+        0,
+        0,
+        0,
+        offset
+      ], [4, 2, 2, 2, 2, 2, 2, 4, 4, 4, 2, 2, 2, 2, 2, 4, 4]);
+
+      localParts.push(localHeader, nameBytes, contentBytes);
+      centralParts.push(centralHeader, nameBytes);
+      offset += localHeader.length + nameBytes.length + contentBytes.length;
+    });
+
+    const centralSize = centralParts.reduce((total, part) => total + part.length, 0);
+    const endRecord = this.zipHeader([
+      0x06054b50,
+      0,
+      0,
+      files.length,
+      files.length,
+      centralSize,
+      offset,
+      0
+    ], [4, 2, 2, 2, 2, 4, 4, 2]);
+
+    return new Blob([...localParts, ...centralParts, endRecord], { type: 'application/zip' });
+  },
+
+  zipHeader(values, byteSizes) {
+    const size = byteSizes.reduce((total, byteSize) => total + byteSize, 0);
+    const bytes = new Uint8Array(size);
+    const view = new DataView(bytes.buffer);
+    let cursor = 0;
+
+    values.forEach((value, index) => {
+      const byteSize = byteSizes[index];
+
+      if (byteSize === 2) {
+        view.setUint16(cursor, value, true);
+      } else {
+        view.setUint32(cursor, value, true);
+      }
+
+      cursor += byteSize;
+    });
+
+    return bytes;
+  },
+
+  crc32(bytes) {
+    if (!this.crcTable) {
+      this.crcTable = Array.from({ length: 256 }, (_, index) => {
+        let value = index;
+
+        for (let bit = 0; bit < 8; bit += 1) {
+          value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+        }
+
+        return value >>> 0;
+      });
+    }
+
+    let crc = 0xffffffff;
+    bytes.forEach((byte) => {
+      crc = this.crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+    });
+
+    return (crc ^ 0xffffffff) >>> 0;
+  },
+
   renderChildren(node) {
     return (node.children || []).map((childNode) => this.renderNode(childNode)).join('\n');
   },
@@ -2165,6 +2288,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const downloadHtmlButton = document.querySelector('#downloadHtmlBtn');
   const downloadCssButton = document.querySelector('#downloadCssBtn');
   const downloadJsButton = document.querySelector('#downloadJsBtn');
+  const downloadZipButton = document.querySelector('#downloadZipBtn');
 
   if (palette) {
     palette.addEventListener('dragstart', (event) => {
@@ -2308,6 +2432,7 @@ document.addEventListener('DOMContentLoaded', () => {
   downloadHtmlButton?.addEventListener('click', () => exporter.downloadHtml());
   downloadCssButton?.addEventListener('click', () => exporter.downloadCss());
   downloadJsButton?.addEventListener('click', () => exporter.downloadJs());
+  downloadZipButton?.addEventListener('click', () => exporter.downloadZip());
 
   console.log('UI Builder ready');
 });
