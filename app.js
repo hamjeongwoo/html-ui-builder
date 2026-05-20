@@ -15,6 +15,9 @@ const appState = {
   activeCodeTab: 'html'
 };
 
+const STORAGE_KEY = 'pure-ui-builder:model';
+const ROOT_ALLOWED_CHILDREN = ['section'];
+
 const componentRegistry = {
   section: { category: 'Layout', label: 'Section', defaultProps: { className: '', text: '' }, defaultStyles: { padding: '32px', backgroundColor: '#ffffff' }, allowedChildren: ['container', 'heading', 'paragraph', 'button', 'card', 'cardList', 'formGroup', 'tabs', 'accordion', 'table', 'navbar', 'columns', 'sidebarLayout', 'spacer', 'modal'] },
   container: { category: 'Layout', label: 'Container', defaultProps: { className: '' }, defaultStyles: { maxWidth: '960px', padding: '24px', backgroundColor: '#ffffff' }, allowedChildren: ['heading', 'paragraph', 'button', 'image', 'card', 'cardList', 'formGroup', 'tabs', 'accordion', 'table', 'navbar', 'columns', 'sidebarLayout', 'spacer', 'modal'] },
@@ -100,6 +103,135 @@ function findNode(nodeId, currentNode = appState.pageModel) {
   return null;
 }
 
+function findNodeParent(nodeId, currentNode = appState.pageModel, parentNode = null) {
+  if (!currentNode) {
+    return null;
+  }
+
+  if (currentNode.id === nodeId) {
+    return parentNode;
+  }
+
+  for (const childNode of currentNode.children || []) {
+    const foundParent = findNodeParent(nodeId, childNode, currentNode);
+
+    if (foundParent) {
+      return foundParent;
+    }
+  }
+
+  return null;
+}
+
+function nodeCanAccept(parentNode, childType) {
+  if (!parentNode || !childType) {
+    return false;
+  }
+
+  const allowedChildren = parentNode.id === 'root'
+    ? ROOT_ALLOWED_CHILDREN
+    : componentRegistry[parentNode.type]?.allowedChildren;
+
+  return Array.isArray(allowedChildren) && allowedChildren.includes(childType);
+}
+
+function isDescendantNode(parentNodeId, possibleDescendantId) {
+  const parentNode = findNode(parentNodeId);
+
+  if (!parentNode) {
+    return false;
+  }
+
+  return (parentNode.children || []).some((childNode) => (
+    childNode.id === possibleDescendantId || isDescendantNode(childNode.id, possibleDescendantId)
+  ));
+}
+
+function removeNode(nodeId) {
+  const parentNode = findNodeParent(nodeId);
+
+  if (!parentNode) {
+    return null;
+  }
+
+  const childIndex = (parentNode.children || []).findIndex((childNode) => childNode.id === nodeId);
+
+  if (childIndex < 0) {
+    return null;
+  }
+
+  const [removedNode] = parentNode.children.splice(childIndex, 1);
+  return removedNode;
+}
+
+function insertNode(parentNode, node, index = null) {
+  if (!parentNode || !node) {
+    return;
+  }
+
+  if (!Array.isArray(parentNode.children)) {
+    parentNode.children = [];
+  }
+
+  if (Number.isInteger(index)) {
+    parentNode.children.splice(Math.max(0, index), 0, node);
+    return;
+  }
+
+  parentNode.children.push(node);
+}
+
+function findClosestAcceptingParent(startElement, childType, options = {}) {
+  const canvas = document.querySelector('#canvas');
+  let currentElement = startElement?.closest?.('[data-node-id]');
+
+  while (currentElement && canvas?.contains(currentElement)) {
+    const nodeId = currentElement.dataset.nodeId;
+    const candidateNode = findNode(nodeId);
+
+    if (
+      nodeCanAccept(candidateNode, childType) &&
+      nodeId !== options.excludeNodeId &&
+      !isDescendantNode(options.excludeNodeId, nodeId)
+    ) {
+      return candidateNode;
+    }
+
+    currentElement = currentElement.parentElement?.closest?.('[data-node-id]');
+  }
+
+  if (nodeCanAccept(appState.pageModel, childType)) {
+    return appState.pageModel;
+  }
+
+  return null;
+}
+
+function refreshApp() {
+  renderer.renderCanvas();
+  renderInspector();
+
+  if (typeof renderCodeOutput === 'function') {
+    renderCodeOutput();
+  }
+}
+
+function showNotification(message) {
+  const notification = document.querySelector('#notification');
+
+  if (!notification) {
+    window.setTimeout(() => window.alert(message), 0);
+    return;
+  }
+
+  notification.textContent = message;
+  notification.classList.add('is-visible');
+  window.clearTimeout(showNotification.timeoutId);
+  showNotification.timeoutId = window.setTimeout(() => {
+    notification.classList.remove('is-visible');
+  }, 2400);
+}
+
 function stylesToString(styles = {}) {
   return Object.entries(styles)
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
@@ -128,6 +260,7 @@ function nodeShell(node, classNames, content, options = {}) {
   const attributes = [
     `class="${classes.join(' ')}"`,
     `data-node-id="${escapeHtml(node.id)}"`,
+    'draggable="true"',
     options.dropZone ? `data-drop-zone="${escapeHtml(options.dropZone)}"` : '',
     style ? `style="${escapeHtml(style)}"` : ''
   ].filter(Boolean);
@@ -515,13 +648,232 @@ function renderPalette() {
   });
 }
 
+function clearDragState() {
+  appState.draggedComponentType = null;
+  appState.draggedNodeId = null;
+
+  document.querySelectorAll('.is-drop-target, .is-drop-after, .is-dragging').forEach((element) => {
+    element.classList.remove('is-drop-target', 'is-drop-after', 'is-dragging');
+  });
+}
+
+function currentDraggedType(event) {
+  if (appState.draggedNodeId) {
+    return findNode(appState.draggedNodeId)?.type || null;
+  }
+
+  return appState.draggedComponentType || event.dataTransfer?.getData('text/plain') || null;
+}
+
+function getCompatibleSiblingTarget(targetElement, draggedType, draggedNodeId = null) {
+  const targetNodeElement = targetElement?.closest?.('[data-node-id]');
+
+  if (!targetNodeElement) {
+    return null;
+  }
+
+  const targetNodeId = targetNodeElement.dataset.nodeId;
+
+  if (!targetNodeId || targetNodeId === draggedNodeId || isDescendantNode(draggedNodeId, targetNodeId)) {
+    return null;
+  }
+
+  const targetParent = findNodeParent(targetNodeId);
+
+  if (!targetParent || !nodeCanAccept(targetParent, draggedType)) {
+    return null;
+  }
+
+  return { targetNodeElement, targetNodeId, targetParent };
+}
+
+function markDropTarget(event) {
+  document.querySelectorAll('.is-drop-target, .is-drop-after').forEach((element) => {
+    element.classList.remove('is-drop-target', 'is-drop-after');
+  });
+
+  const draggedType = currentDraggedType(event);
+
+  if (!draggedType) {
+    return false;
+  }
+
+  if (appState.draggedNodeId) {
+    const siblingTarget = getCompatibleSiblingTarget(event.target, draggedType, appState.draggedNodeId);
+
+    if (siblingTarget) {
+      siblingTarget.targetNodeElement.classList.add('is-drop-after');
+      return true;
+    }
+  }
+
+  const acceptingParent = findClosestAcceptingParent(event.target, draggedType, {
+    excludeNodeId: appState.draggedNodeId
+  });
+
+  if (!acceptingParent) {
+    return false;
+  }
+
+  const parentElement = acceptingParent.id === 'root'
+    ? document.querySelector('#canvas')
+    : document.querySelector(`[data-node-id="${CSS.escape(acceptingParent.id)}"]`);
+
+  parentElement?.classList.add('is-drop-target');
+  return true;
+}
+
+function dropNewComponent(event, componentType) {
+  const parentNode = findClosestAcceptingParent(event.target, componentType);
+
+  if (!parentNode) {
+    showNotification('Invalid drop target');
+    return;
+  }
+
+  const newNode = createNode(componentType);
+  insertNode(parentNode, newNode);
+  appState.selectedNodeId = newNode.id;
+  refreshApp();
+}
+
+function dropExistingNode(event, draggedNodeId) {
+  const draggedNode = findNode(draggedNodeId);
+
+  if (!draggedNode || draggedNode.id === 'root') {
+    showNotification('Invalid drop target');
+    return;
+  }
+
+  const siblingTarget = getCompatibleSiblingTarget(event.target, draggedNode.type, draggedNodeId);
+
+  if (siblingTarget) {
+    const movedNode = removeNode(draggedNodeId);
+    const targetIndex = siblingTarget.targetParent.children.findIndex((childNode) => childNode.id === siblingTarget.targetNodeId);
+
+    if (!movedNode || targetIndex < 0) {
+      showNotification('Invalid drop target');
+      return;
+    }
+
+    insertNode(siblingTarget.targetParent, movedNode, targetIndex + 1);
+    appState.selectedNodeId = movedNode.id;
+    refreshApp();
+    return;
+  }
+
+  const parentNode = findClosestAcceptingParent(event.target, draggedNode.type, {
+    excludeNodeId: draggedNodeId
+  });
+
+  if (!parentNode) {
+    showNotification('Invalid drop target');
+    return;
+  }
+
+  const movedNode = removeNode(draggedNodeId);
+
+  if (!movedNode) {
+    showNotification('Invalid drop target');
+    return;
+  }
+
+  insertNode(parentNode, movedNode);
+  appState.selectedNodeId = movedNode.id;
+  refreshApp();
+}
+
+function handleCanvasDrop(event) {
+  event.preventDefault();
+
+  const draggedNodeId = appState.draggedNodeId;
+  const componentType = currentDraggedType(event);
+
+  try {
+    if (draggedNodeId) {
+      dropExistingNode(event, draggedNodeId);
+      return;
+    }
+
+    if (componentType && componentRegistry[componentType]) {
+      dropNewComponent(event, componentType);
+      return;
+    }
+
+    showNotification('Invalid drop target');
+  } finally {
+    clearDragState();
+  }
+}
+
+function deleteSelectedNode() {
+  if (!appState.selectedNodeId || appState.selectedNodeId === 'root') {
+    showNotification('Select a non-root component to delete');
+    return;
+  }
+
+  const removedNode = removeNode(appState.selectedNodeId);
+
+  if (!removedNode) {
+    showNotification('Select a non-root component to delete');
+    return;
+  }
+
+  appState.selectedNodeId = null;
+  refreshApp();
+}
+
+function resetPage() {
+  appState.pageModel = {
+    id: 'root',
+    type: 'page',
+    props: {},
+    styles: {},
+    children: []
+  };
+  appState.selectedNodeId = null;
+  refreshApp();
+  showNotification('Page reset');
+}
+
+function clearSavedPage() {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+    showNotification('Saved page cleared');
+  } catch (error) {
+    showNotification('Could not clear saved page');
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   renderPalette();
   renderer.renderCanvas();
   renderInspector();
 
   const canvas = document.querySelector('#canvas');
+  const palette = document.querySelector('#palette');
   const sampleButton = document.querySelector('#loadSampleBtn');
+  const deleteButton = document.querySelector('#deleteNodeBtn');
+  const resetButton = document.querySelector('#resetBtn');
+  const clearStorageButton = document.querySelector('#clearStorageBtn');
+
+  if (palette) {
+    palette.addEventListener('dragstart', (event) => {
+      const paletteItem = event.target.closest('.palette-item');
+
+      if (!paletteItem) {
+        return;
+      }
+
+      const componentType = paletteItem.dataset.componentType;
+      appState.draggedComponentType = componentType;
+      appState.draggedNodeId = null;
+      event.dataTransfer.effectAllowed = 'copy';
+      event.dataTransfer.setData('text/plain', componentType);
+    });
+
+    palette.addEventListener('dragend', clearDragState);
+  }
 
   if (canvas) {
     canvas.addEventListener('click', (event) => {
@@ -535,16 +887,62 @@ document.addEventListener('DOMContentLoaded', () => {
       renderer.renderCanvas();
       renderInspector();
     });
+
+    canvas.addEventListener('dragstart', (event) => {
+      const draggedElement = event.target.closest('[data-node-id]');
+
+      if (!draggedElement || !canvas.contains(draggedElement)) {
+        return;
+      }
+
+      const nodeId = draggedElement.dataset.nodeId;
+      const draggedNode = findNode(nodeId);
+
+      if (!draggedNode || nodeId === 'root') {
+        event.preventDefault();
+        return;
+      }
+
+      appState.draggedNodeId = nodeId;
+      appState.draggedComponentType = null;
+      appState.selectedNodeId = nodeId;
+      draggedElement.classList.add('is-dragging');
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', draggedNode.type);
+    });
+
+    canvas.addEventListener('dragover', (event) => {
+      if (!markDropTarget(event)) {
+        return;
+      }
+
+      event.preventDefault();
+      event.dataTransfer.dropEffect = appState.draggedNodeId ? 'move' : 'copy';
+    });
+
+    canvas.addEventListener('dragleave', (event) => {
+      if (!canvas.contains(event.relatedTarget)) {
+        document.querySelectorAll('.is-drop-target, .is-drop-after').forEach((element) => {
+          element.classList.remove('is-drop-target', 'is-drop-after');
+        });
+      }
+    });
+
+    canvas.addEventListener('drop', handleCanvasDrop);
+    canvas.addEventListener('dragend', clearDragState);
   }
 
   if (sampleButton) {
     sampleButton.addEventListener('click', () => {
       appState.pageModel = samplePageModel();
       appState.selectedNodeId = null;
-      renderer.renderCanvas();
-      renderInspector();
+      refreshApp();
     });
   }
+
+  deleteButton?.addEventListener('click', deleteSelectedNode);
+  resetButton?.addEventListener('click', resetPage);
+  clearStorageButton?.addEventListener('click', clearSavedPage);
 
   console.log('UI Builder ready');
 });

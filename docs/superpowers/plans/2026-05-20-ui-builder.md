@@ -253,27 +253,27 @@ git -c safe.directory=C:/Users/hjw/Documents/codex-workspace/ui-builder commit -
 - Modify: `styles.css`
 - Modify: `docs/superpowers/plans/2026-05-20-ui-builder.md`
 
-- [ ] **Step 1: Enable palette drag**
+- [x] **Step 1: Enable palette drag**
 
 On `dragstart` from `.palette-item`, set `appState.draggedComponentType` and `dataTransfer` text to the component type.
 
-- [ ] **Step 2: Enable canvas drop**
+- [x] **Step 2: Enable canvas drop**
 
 On canvas `dragover` and `drop`, find the closest node that can accept the component. Insert a new node into that parent. If no parent accepts it, show `Invalid drop target`.
 
-- [ ] **Step 3: Enable basic node reordering**
+- [x] **Step 3: Enable basic node reordering**
 
 Add drag handles or draggable selected nodes. On drop over a compatible sibling container, move the existing node after the target node. Prevent moving a node into itself or into its own descendant.
 
-- [ ] **Step 4: Add delete and reset actions**
+- [x] **Step 4: Add delete and reset actions**
 
 Wire `Delete`, `Reset`, and `Clear Save` buttons. `Delete` removes the selected node unless the root is selected. `Reset` loads an empty page. `Clear Save` removes localStorage and keeps the current visible page.
 
-- [ ] **Step 5: Verify drag/drop**
+- [x] **Step 5: Verify drag/drop**
 
 Open `index.html`. Drag at least one component from every category into a section or container. Reorder two sibling components. Delete one selected component. Expected: the canvas updates, selected id stays sensible, and invalid drops produce a notification.
 
-- [ ] **Step 6: Commit drag/drop**
+- [x] **Step 6: Commit drag/drop**
 
 Run:
 
