@@ -29,9 +29,9 @@
         <section class="canvas-column" aria-label="Builder canvas">
           <div class="canvas-toolbar">
             <div class="segmented" aria-label="Preview size">
-              <button class="preview-size is-active" type="button" data-size="desktop">Desktop</button>
-              <button class="preview-size" type="button" data-size="tablet">Tablet</button>
-              <button class="preview-size" type="button" data-size="mobile">Mobile</button>
+              <button class="preview-size is-active" type="button" data-size="desktop" aria-pressed="true">Desktop</button>
+              <button class="preview-size" type="button" data-size="tablet" aria-pressed="false">Tablet</button>
+              <button class="preview-size" type="button" data-size="mobile" aria-pressed="false">Mobile</button>
             </div>
             <button id="deleteNodeBtn" type="button">Delete</button>
           </div>
@@ -46,10 +46,10 @@
 
       <section class="export-panel" aria-label="Code export">
         <div class="export-header">
-          <div class="code-tabs" aria-label="Code tabs">
-            <button class="code-tab is-active" type="button" data-code-tab="html">HTML</button>
-            <button class="code-tab" type="button" data-code-tab="css">CSS</button>
-            <button class="code-tab" type="button" data-code-tab="js">JS</button>
+          <div class="code-tabs" role="tablist" aria-label="Code tabs">
+            <button class="code-tab is-active" role="tab" type="button" data-code-tab="html" aria-selected="true">HTML</button>
+            <button class="code-tab" role="tab" type="button" data-code-tab="css" aria-selected="false">CSS</button>
+            <button class="code-tab" role="tab" type="button" data-code-tab="js" aria-selected="false">JS</button>
           </div>
           <div class="export-actions">
             <button id="copyCodeBtn" type="button">Copy</button>
@@ -62,7 +62,7 @@
       </section>
     </div>
 
-    <div id="notification" class="notification" role="status" aria-live="polite"></div>
+    <div id="notification" class="notification" role="status" aria-live="polite" aria-label="Status messages"></div>
     <script src="app.js"></script>
   </body>
 </html>

@@ -1081,7 +1081,9 @@ const exporter = {
 
     codeOutput.textContent = this.codeByTab[appState.activeCodeTab]();
     document.querySelectorAll('.code-tab').forEach((button) => {
-      button.classList.toggle('is-active', button.dataset.codeTab === appState.activeCodeTab);
+      const isActive = button.dataset.codeTab === appState.activeCodeTab;
+      button.classList.toggle('is-active', isActive);
+      button.setAttribute('aria-selected', isActive ? 'true' : 'false');
     });
   },
 
@@ -1927,7 +1929,9 @@ function updateCanvasPreviewMode(canvas = document.querySelector('#canvas')) {
 
 function syncPreviewButtons() {
   document.querySelectorAll('.preview-size').forEach((button) => {
-    button.classList.toggle('is-active', button.dataset.size === appState.previewMode);
+    const isActive = button.dataset.size === appState.previewMode;
+    button.classList.toggle('is-active', isActive);
+    button.setAttribute('aria-pressed', isActive ? 'true' : 'false');
   });
 }
 
@@ -2193,6 +2197,17 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       appState.selectedNodeId = selectedElement.dataset.nodeId;
+
+      if (event.target.closest('.inline-editable')) {
+        canvas.querySelectorAll('.builder-node.is-selected').forEach((nodeElement) => {
+          nodeElement.classList.remove('is-selected');
+        });
+        selectedElement.classList.add('is-selected');
+        renderInspector();
+        exporter.renderCodePanel();
+        return;
+      }
+
       renderer.renderCanvas();
       renderInspector();
       exporter.renderCodePanel();

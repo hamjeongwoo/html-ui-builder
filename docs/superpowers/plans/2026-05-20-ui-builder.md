@@ -402,19 +402,19 @@ git -c safe.directory=C:/Users/hjw/Documents/codex-workspace/ui-builder commit -
 - Modify: `app.js`
 - Modify: `docs/superpowers/plans/2026-05-20-ui-builder.md`
 
-- [ ] **Step 1: Review UI fit across widths**
+- [x] **Step 1: Review UI fit across widths**
 
 Open desktop, tablet, and mobile preview modes. Ensure labels do not overlap controls, inspector inputs fit their panel, and canvas content remains readable.
 
-- [ ] **Step 2: Check accessibility basics**
+- [x] **Step 2: Check accessibility basics**
 
 Confirm all buttons have readable labels, the notification region uses `role="status"`, form controls in the inspector have labels, and keyboard focus states are visible.
 
-- [ ] **Step 3: Run manual verification checklist**
+- [x] **Step 3: Run manual verification checklist**
 
 Complete every check from `docs/superpowers/specs/2026-05-20-ui-builder-design.md` under `Manual Verification`.
 
-- [ ] **Step 4: Run static file inspection**
+- [x] **Step 4: Run static file inspection**
 
 Run:
 
@@ -424,7 +424,7 @@ git -c safe.directory=C:/Users/hjw/Documents/codex-workspace/ui-builder status -
 
 Expected: only intentional files are modified.
 
-- [ ] **Step 5: Commit final polish**
+- [x] **Step 5: Commit final polish**
 
 Run:
 

@@ -39,6 +39,7 @@ button {
   color: var(--text);
   font: inherit;
   font-weight: 700;
+  line-height: 1.2;
   cursor: pointer;
   transition: background 160ms ease, border-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
 }
@@ -102,11 +103,13 @@ h2 {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .topbar-actions button,
 .export-actions button {
   padding: 0 14px;
+  white-space: nowrap;
 }
 
 #loadSampleBtn,
@@ -236,6 +239,7 @@ h2 {
 .canvas-toolbar,
 .export-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -247,6 +251,7 @@ h2 {
 .segmented,
 .code-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   padding: 3px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -290,6 +295,7 @@ h2 {
   background: #ffffff;
   box-shadow: var(--shadow);
   transition: width 180ms ease;
+  overflow-wrap: anywhere;
 }
 
 .canvas.is-drop-target {
@@ -647,12 +653,15 @@ h2 {
 }
 
 .builder-navbar strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 18px;
 }
 
 .builder-navbar nav {
   display: flex;
   flex-wrap: wrap;
+  min-width: 0;
   gap: 12px;
 }
 
@@ -773,6 +782,7 @@ h2 {
 .inspector-field input,
 .inspector-field textarea,
 .inspector-field select {
+  min-width: 0;
   width: 100%;
   min-height: 36px;
   padding: 8px 9px;
@@ -820,6 +830,7 @@ h2 {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   gap: 8px;
+  min-width: 0;
 }
 
 .inspector-repeat-header {
@@ -852,7 +863,7 @@ h2 {
 
 .export-panel {
   display: grid;
-  grid-template-rows: 52px 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
   margin: 0 16px 16px;
   overflow: hidden;
 }
@@ -928,5 +939,92 @@ h2 {
 
   .builder-sidebarLayout {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-shell {
+    grid-template-rows: auto auto 320px;
+  }
+
+  .topbar-actions,
+  .export-actions,
+  .code-tabs,
+  .segmented {
+    width: 100%;
+  }
+
+  .topbar-actions button,
+  .export-actions button,
+  .segmented button,
+  .code-tab {
+    flex: 1 1 120px;
+  }
+
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+
+  .canvas-column {
+    min-height: 520px;
+  }
+
+  .canvas-toolbar,
+  .export-header {
+    align-items: stretch;
+  }
+
+  .canvas-frame {
+    padding: 12px;
+  }
+
+  .builder-columns,
+  .builder-cardList,
+  .builder-sidebarLayout {
+    grid-template-columns: 1fr;
+  }
+
+  .builder-navbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .export-panel {
+    margin: 0 12px 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar {
+    padding: 12px;
+  }
+
+  .palette,
+  .inspector,
+  .code-output {
+    padding: 12px;
+  }
+
+  .inspector-repeat-row {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .inspector-repeat-header {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .inspector-repeat-header button,
+  .inspector-repeat-row button {
+    width: 100%;
+  }
+
+  .notification {
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    max-width: none;
   }
 }
