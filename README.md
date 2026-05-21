@@ -2,6 +2,10 @@
 
 Pure UI Builder is a browser-based visual UI builder for composing HTML layouts and predefined components with drag-and-drop, click-to-insert editing, an inspector panel, responsive preview modes, and code export.
 
+## Screenshot
+
+![Pure UI Builder main screen](docs/assets/ui-builder-main.png)
+
 The project is intentionally built with only:
 
 - HTML
